@@ -24,5 +24,8 @@
 <footer><nav class="pill" id="nav"></nav><div class="grow"></div><div id="tools"></div></footer>
 <aside id="side" hidden></aside>
 <dialog id="finder"><div class="find"><input type="search" id="query" placeholder="Имя, фамилия или отчество" aria-label="Поиск по древу"><button class="dismiss" data-do="close">×</button></div><div id="results"></div></dialog>
-<dialog id="viewer"><div id="imagepane"></div><div class="viewerbar pill"><button data-do="less">−</button><button data-do="reset">Вписать</button><button data-do="more">+</button><button data-do="next">Следующий →</button><button data-do="close">Закрыть</button></div></dialog>
+<dialog id="viewer" aria-label="Просмотр документа">
+<div class="reader"><button data-do="close" aria-label="Закрыть просмотр">×</button><button data-do="prev" aria-label="Предыдущий">←</button><span id="counter"></span><button data-do="next" aria-label="Следующий">→</button><div class="grow"></div><button data-do="transcript">Текст</button></div>
+<div id="imagepane"></div><div id="transcript"></div>
+<div class="viewerbar"><button data-do="less" aria-label="Уменьшить">−</button><button data-do="reset">Вписать</button><button data-do="more" aria-label="Увеличить">+</button></div></dialog>
 </div></body></html>

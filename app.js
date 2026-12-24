@@ -20,8 +20,13 @@ function front(){
 front()
 el('eye').innerHTML=icon('eye')
 el('eye').onclick=()=>{const p=el('pass');p.type=p.type==='password'?'text':'password';el('eye').title=p.type==='text'?'Скрыть пароль':'Показать пароль'}
-const un64=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0))
-let db,people,root,focus,tab=0,mode='fan',depth=4,scale=1,tx=0,ty=0,base=1,pic=0,imgScale=1
+function un64(s){
+ if(Uint8Array.fromBase64)return Uint8Array.fromBase64(s)
+ const bytes=atob(s),buf=new Uint8Array(bytes.length)
+ for(let i=0;i<bytes.length;i++)buf[i]=bytes.charCodeAt(i)
+ return buf
+}
+let db,people,root,focus,tab=0,mode='fan',depth=4
 const stage=el('stage'),paper=el('paper'),side=el('side'),finder=el('finder'),viewer=el('viewer')
 el('login').onsubmit=async e=>{
  e.preventDefault()
@@ -34,24 +39,54 @@ el('login').onsubmit=async e=>{
   const key=await crypto.subtle.deriveKey({name:'PBKDF2',hash:'SHA-256',salt:un64(salt),iterations},master,{name:'AES-GCM',length:256},false,['decrypt'])
   const buffer=await crypto.subtle.decrypt({name:'AES-GCM',iv:un64(iv)},key,un64(data))
   db=JSON.parse(new TextDecoder().decode(buffer))
+  notesKey=localKey(master).catch(()=>null)
  }catch(err){
   msg.className='bad';msg.textContent=err.message==='load'?'Проверьте загрузку файлов и защищённое соединение.':'Архив не открылся. Проверьте пароль.';pwd.select();el('enter').disabled=false;return
  }
  pwd.value='';el('gate').remove();el('app').hidden=false
- people=[null,...db.people];root=focus=37;go(0)
+ people=[null,...db.people];root=focus=37;lastSize=[innerWidth,innerHeight];go(0)
 }
 el('brand').innerHTML=icon('tree',24)+' Родословная'
 el('search').innerHTML=icon('search')+'<span>Поиск</span><kbd>Ctrl K</kbd>'
 el('lock').innerHTML=icon('lock')
 el('lock').onclick=()=>location.reload()
-el('brand').onclick=()=>{mode='fan';root=focus=37;depth=4;go(0)}
+el('brand').onclick=()=>{mode='fan';root=focus=37;depth=4;panelOpen=false;side.hidden=true;go(0,true)}
 const names=['Древо','Документы','Хроника','Места','История']
-function go(i){
- tab=i;side.hidden=true;stage.hidden=i!==0;paper.hidden=i===0;el('near').hidden=true
+const tabs=['История','Семья','Источники','Заметки']
+const appear=node=>{if(!reduced.matches)node.animate([{opacity:0,transform:'translateY(7px)'},{opacity:1,transform:'none'}],{duration:280,easing:'ease-out'})}
+const pageScroll=[]
+let panelTab=0,panelOpen=false,closing
+function hideProfile(){
+ panelOpen=false
+ if(side.hidden||closing)return
+ if(reduced.matches){side.hidden=true;return}
+ closing=side.animate([{opacity:1},{opacity:0,transform:innerWidth<=650?'translateY(65px)':'translateX(85px)'}],{duration:190,easing:'ease-in'})
+ closing.onfinish=()=>{side.hidden=true;closing=null}
+}
+function go(i,redraw=false){
+ if(tab)pageScroll[tab]=paper.scrollTop
+ tab=i;stage.hidden=i!==0;el('tools').hidden=!!i;paper.hidden=!i;el('near').hidden=true
  el('nav').innerHTML=names.map((n,j)=>`<button data-tab="${j}" class="${i===j?'selected':''}">${n}</button>`).join('')
- el('tools').innerHTML=''
- if(!i){draw();return}
- paper.innerHTML='<div class="page">'+[null,docs,historyPage,places,story][i]()+'</div>';paper.scrollTop=0
+ if(!i){
+  if(redraw||!stage.firstChild)draw()
+  else camera.paint(camera.state)
+  if(!reduced.matches)stage.animate([{opacity:0},{opacity:1}],{duration:270})
+  if(panelOpen)profile(focus,panelTab,false)
+  return
+ }
+ side.hidden=true
+ let page=el('page'+i)
+ for(const node of paper.children)node.hidden=true
+ if(!page){
+  page=document.createElement('div')
+  page.id='page'+i;page.className='page'
+  page.innerHTML=[null,docs,historyPage,places,story][i]()
+  paper.append(page)
+  if(i===3)initAtlas()
+ }
+ page.hidden=false
+ if(i===3&&atlas.width!==atlas.el.clientWidth)flyPlace(placeId,0)
+ paper.scrollTop=pageScroll[i]||0;appear(page)
 }
 const all=()=>db.people, get=i=>people[i], fullname=a=>a.patronymic?a.name.replace(' ',' '+a.patronymic+' '):a.name
 const initials=a=>[6,7].includes(a.id)?'?':a.id===23?'АБ':a.name.split(' ').map(v=>v[0]).join('')
@@ -62,24 +97,81 @@ function row(i){
  const a=get(i)
  return `<button data-id="${i}" class="item">${avatar(a)}<div>${fullname(a)}<div class="sub">Поколение ${a.level} · № ${num(i)}${a.hidden?' · ещё '+a.hidden:''}</div></div><span>›</span></button>`
 }
-function profile(i){
- finder.close();focus=i
+function mark(){
+ stage.querySelector('.chosen')?.classList.remove('chosen')
+ stage.querySelector(`[data-id="${focus}"]`)?.classList.add('chosen')
+}
+function profile(i,which=0,fly=true){
+ finder.close()
+ if(tab){panelOpen=false;go(0)}
+ closing?.cancel();closing=null
+ const changed=focus!==i||side.hidden||fly
+ focus=i;panelTab=which;panelOpen=true
  const a=get(i),sib=a.parents.length?get(a.parents[0]).children.filter(k=>k!==i):[]
  const group=(t,v)=>v.length?`<section><small>${t}</small>${v.map(row).join('')}</section>`:''
- side.innerHTML=`<div class="bar"><small>Поколение ${a.level} · № ${num(i)} · ${a.sex}</small><div class="grow"></div><button class="dismiss" data-do="hide" title="Закрыть">×</button></div>
+ const files=db.docs.filter(d=>d.who.includes(i))
+ const facts=db.findings.filter(d=>d.who.includes(i))
+ const about=`<section><small>Семейная схема</small>${a.note?'<p>'+a.note+'</p>':''}
+ <p>${a.parents.length?'Родители · '+a.parents.map(k=>label(get(k))).join(' и '):'Родители на схеме не указаны.'}</p>
+ ${a.partner.length?'<p>Пара · '+a.partner.map(k=>label(get(k))).join(', ')+'</p>':''}
+ ${a.hidden?'<div class="note">Свёрнутая ветвь · ещё '+a.hidden+'. Имена и степень родства скрыты.</div>':''}
+ <button class="linkbtn" data-panel="1">Все связи ›</button></section>
+ ${facts.map(finding).join('')}
+ ${files.filter(d=>d.index>1).slice(0,2).map(docRow).join('')}`
+ const proof=`<p class="muted">${a.ribbon?'На карточке есть чёрная лента. ':''}${a.level===1?'Над карточкой видны пустые поля «Отец» и «Мать».':''}</p>
+ ${files.map(docRow).join('')}${facts.map(finding).join('')}`
+ const family=group('Родители',a.parents)+group('Пара',a.partner)+group('Дети',a.children)+group('Братья и сёстры',sib)
+ const journal=`<p class="muted">Записи шифруются и хранятся только в этом браузере. При очистке данных сайта они исчезнут.</p><textarea id="memo" rows="7" maxlength="12000" autocomplete="off" spellcheck="false" aria-label="Личная заметка" disabled></textarea><p class="muted" id="status" role="status">Открываем запись…</p>`
+ side.innerHTML=`<div class="bar"><small>Поколение ${a.level} · № ${num(i)} · ${a.sex}</small><div class="grow"></div><button class="dismiss" data-do="hide" aria-label="Закрыть карточку">×</button></div>
  <div class="portrait">${avatar(a)}<h2>${fullname(a)}</h2></div>
  <button class="dark" data-do="focus">Показать в центре древа</button>
- ${a.note?'<p>'+a.note+'</p>':''}
- ${a.hidden?'<div class="note">На схеме ещё <b>'+a.hidden+'</b>. Имена скрыты. Родство и состав ветви нужно уточнить.</div>':''}
- ${[22,23].includes(i)?'<div class="note">'+source(db.research['Архивные находки'][0][2],'Проверить донесение ↗')+'</div>':''}
- ${group('Родители',a.parents)}${group('Пара',a.partner)}${group('Дети',a.children)}${group('Братья и сёстры',sib)}
- <section><small>На снимках</small><p class="muted">${a.ribbon?'На карточке есть чёрная лента. ':''}${a.level===1?'Над карточкой видны пустые поля «Отец» и «Мать».':''}</p>${a.src.split(' и ').map(s=>`<button class="linkbtn" data-pic="${s-1}">Снимок ${s} ↗</button>`).join('')}</section>`
- side.hidden=false;side.scrollTop=0
- if(!tab&&mode==='tree')centerOn(i)
+ <div class="subnav">${tabs.map((t,j)=>`<button data-panel="${j}" aria-pressed="${which===j}">${t}</button>`).join('')}</div>
+ <div id="bio">${[about,family,proof,journal][which]}</div>`
+ side.hidden=false;side.scrollTop=0;appear(el('bio'))
+ if(which===3)openNote(i)
+ if(fly&&changed)centerOn(i)
+ mark()
+}
+function finding(f){
+ return `<section><small>${f.trust}</small><h3>${f.title}</h3><p>${f.body}</p>${f.url?source(f.url):''} ${f.doc!=null?`<button class="linkbtn" data-pic="${f.doc}">К документу ↗</button>`:''}</section>`
+}
+// The notes key has a browser-specific salt, independent of vault repacks.
+let notesKey,writing=Promise.resolve()
+const encode=s=>new TextEncoder().encode(s)
+const b64=b=>btoa(Array.from(new Uint8Array(b),n=>String.fromCharCode(n)).join(''))
+async function localKey(master){
+ const id=location.pathname+'#notes-v1'
+ let salt=localStorage.getItem(id)
+ if(!salt){salt=b64(crypto.getRandomValues(new Uint8Array(16)));localStorage.setItem(id,salt)}
+ return crypto.subtle.deriveKey({name:'PBKDF2',hash:'SHA-256',salt:un64(salt),iterations:650000},master,{name:'AES-GCM',length:256},false,['decrypt','encrypt'])
+}
+async function openNote(i){
+ const field=el('memo'),status=el('status'),id=location.pathname+'#memo-'+i
+ try{
+  const key=await notesKey
+  if(!key)throw Error()
+  await writing
+  const saved=localStorage.getItem(id)
+  if(saved){
+   const [iv,data]=JSON.parse(saved)
+   field.value=new TextDecoder().decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:un64(iv),additionalData:encode(id)},key,un64(data)))
+  }
+  field.disabled=false;status.textContent='Автосохранение включено'
+  field.oninput=()=>{
+   const value=field.value
+   status.textContent='Сохранение…'
+   writing=writing.then(async()=>{
+    const iv=crypto.getRandomValues(new Uint8Array(12))
+    const data=await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:encode(id)},key,encode(value))
+    localStorage.setItem(id,JSON.stringify([b64(iv),b64(data)]))
+    if(field.value===value)status.textContent='Сохранено на устройстве'
+   }).catch(()=>{status.textContent='Не удалось сохранить запись'})
+  }
+ }catch{status.textContent='Нет доступа к локальной записи. Проверьте пароль и настройки хранения.'}
 }
 function find(){
  if(!db||viewer.open)return
- side.hidden=true;finder.showModal();el('query').value='';filter();el('query').focus()
+ finder.showModal();el('query').value='';filter();el('query').focus()
 }
 const norm=v=>v.toLowerCase().replaceAll('ё','е').replaceAll('ь','')
 function filter(){
@@ -92,7 +184,7 @@ finder.onclick=e=>{if(e.target===finder)finder.close()}
 document.addEventListener('keydown',e=>{
  if(!db)return
  if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();find()}
- if(e.key==='Escape'&&!finder.open&&!viewer.open)side.hidden=true
+ if(e.key==='Escape'&&!finder.open&&!viewer.open)hideProfile()
  if(e.key==='Enter'&&e.target===el('query'))el('results').querySelector('button')?.click()
  if(['Enter',' '].includes(e.key)&&e.target.matches('g[data-id]')){e.preventDefault();profile(+e.target.dataset.id)}
 })
@@ -110,13 +202,14 @@ function fan(){
   const angle=t>0?t-90:t+90,op=lev===1?.93:1.04-lev*.15
   const [first,last]=i?a.name.split(' '):['Нет','данных']
   const sz=lev===4?14:lev===3?17:18
-  if(i)out+=groupStart(i)
+  if(i){positions.set(i,[cx+x,cy+y]);out+=groupStart(i)}
   out+=`<path class="sector" d="${arc(r,r+138,start,end)}" fill="${i?c:'#edece5'}" fill-opacity="${i?op:.8}" stroke="#fffdf7" stroke-width="2.5"/>`
   if(i||lev<3){
    const unknown=i===6||i===7, lines=unknown?['Без имени']:last?[first,last]:[first]
    const detail=lev===1?(a?.sex==='М'?'ОТЕЦ':'МАТЬ'):''
-   out+=`<g transform="translate(${x} ${y}) rotate(${angle})" opacity="${i?1:.6}">`
-   if(detail)out+=svgText(0,-24,detail,10,'sans','style="letter-spacing:2px"')
+   out+=`<g transform="translate(${x} ${y}) rotate(${angle})" class="names">`
+   if(detail)out+=svgText(0,-24,detail,10,'sans details','style="letter-spacing:2px"')
+   if(i&&!detail)out+=svgText(0,39,'№ '+num(i),10,'sans details')
    lines.forEach((s,j)=>out+=svgText(0,(j-(lines.length-1)/2)*sz*1.22+sz*.32+(detail?10:0),s,sz))
    out+='</g>'
   }
@@ -126,6 +219,7 @@ function fan(){
   ring(mom,lev+1,t,end,lev===1?branch+1:branch)
  }
  const a=get(root)
+ positions.set(root,[cx,cy])
  ring(a.parents[0],1,-A,0,0);ring(a.parents[1],1,0,A,2)
  for(let j=-A;j<=A;j+=1)out+=`<path d="M${pt(R+5,j)}L${pt(R+(j%10?9:15),j)}" stroke="#99947e" opacity=".45"/>`
  out+=groupStart(root)+`<circle class="sector" r="44" stroke="#e1c49b" stroke-width="1.3" fill="#f3e4c9"/><circle r="38" fill="none" stroke="#c3a47a" opacity=".65"/>`+svgText(0,10,initials(a),29,'','font-style="italic"')+svgText(0,78,label(a),24)+svgText(0,104,'Поколение '+a.level,14,'sans','style="fill:#76786b"')+'</g></g>'
@@ -141,12 +235,14 @@ function tree(){
  }
  for(const a of all()){
   const i=a.id
+  positions.set(i,[X(i),Y(i)])
   out+=`<g transform="translate(${X(i)} ${Y(i)})">`
   if(a.level===1)out+='<path d="M-34 -73H34 M0 -73V-32" stroke="#b3bfbc"/>'+[-34,34].map(v=>`<rect x="${v-27}" y="-86" width="54" height="26" rx="8" fill="#fffdf6" stroke="#b2bbb5" stroke-dasharray="3 2"/>`+svgText(v,-69,v<0?'Отец':'Мать',12,'sans')).join('')
   out+=groupStart(i)+`<rect x="-96" y="-34" width="192" height="134" fill="transparent"/><rect class="node" x="-29" y="-33" width="58" height="66" rx="14" fill="${i===37?'#eda018':a.sex==='М'?'#65bfe3':'#ec8e9d'}" stroke="${i===37?'#4c91c5':'none'}" stroke-width="4"/>`
   if(a.ribbon)out+='<path d="M4 -33h10l15 15v10Z" fill="#263134"/>'
-  out+=svgText(0,8,initials(a),23,'sans','style="fill:white"')+svgText(0,57,a.name,16,'sans')
-  if(a.hidden)out+='<rect x="-52" y="67" width="104" height="25" rx="12" fill="#f7e7d0"/>'+svgText(0,84,'ещё '+a.hidden,14,'sans')
+  out+=svgText(0,8,initials(a),23,'sans','style="fill:white"')+svgText(0,57,a.name,16,'sans names')
+  if(!a.hidden)out+=svgText(0,82,'№ '+num(i)+' · '+a.level+' поколение',13,'sans details')
+  if(a.hidden)out+='<rect class="details" x="-52" y="67" width="104" height="25" rx="12" fill="#f7e7d0"/>'+svgText(0,84,'ещё '+a.hidden,14,'sans details')
   out+='</g></g>'
  }
  return out
@@ -162,87 +258,246 @@ function draw(){
  ${isFan?'<div class="pill"><select aria-label="Глубина веера" id="depth">'+[2,3,4,5].filter(n=>n<=Math.max(2,get(root).level)).map(n=>'<option value="'+n+'" '+(n===depth?'selected':'')+'>'+n+' покол.'+'</option>').join('')+'</select></div>':''}
  <div class="pill zoom"><button title="Уменьшить" data-do="minus">−</button><button class="pct" title="Вписать" data-do="fit"></button><button title="Увеличить" data-do="plus">+</button></div>
  <button class="pill square" title="Вписать целиком" data-do="fit">${icon('fit')}</button>`
+ positions.clear()
  const graph=isFan?fan():tree()
  stage.innerHTML=`<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}">${graph}</svg>`
  if(isFan)el('depth').onchange=e=>{depth=+e.target.value;draw()}
- fit()
+ percent=$('.pct');fit(0);mark()
 }
+const reduced=matchMedia('(prefers-reduced-motion: reduce)')
+const clamp=(v,l,h)=>Math.max(l,Math.min(v,h))
+const mix=(a,b,t)=>a+(b-a)*t
+// All coordinates are CSS pixels relative to the gesture surface.
+class Camera{
+ constructor(surface,paint){
+  this.el=surface;this.paint=paint
+  this.state={x:0,y:0,s:1};this.min=.01;this.max=10
+  const touches=new Map()
+  let rect,moved=false,prev,velocity=[0,0],time
+  const point=e=>[e.clientX-rect.left,e.clientY-rect.top]
+  function gesture(){
+   const [a,b]=touches.values()
+   return b?[(a[0]+b[0])/2,(a[1]+b[1])/2,Math.max(1,Math.hypot(a[0]-b[0],a[1]-b[1]))]:[...a,1]
+  }
+  surface.onwheel=e=>{
+   e.preventDefault()
+   if(touches.size)return
+   rect=surface.getBoundingClientRect()
+   const delta=e.deltaY*(e.deltaMode===1?16:e.deltaMode===2?rect.height:1)
+   this.zoom(Math.exp(clamp(-delta*(e.ctrlKey?.009:.0018),-.65,.65)),...point(e))
+  }
+  surface.onpointerdown=e=>{
+   if(e.button!==0||touches.size===2)return
+   this.stop()
+   rect=surface.getBoundingClientRect()
+   touches.set(e.pointerId,point(e));prev=gesture();moved=touches.size>1
+   velocity=[0,0];time=e.timeStamp
+  }
+  surface.onpointermove=e=>{
+   if(!touches.has(e.pointerId))return
+   touches.set(e.pointerId,point(e))
+   const next=gesture(),dx=next[0]-prev[0],dy=next[1]-prev[1]
+   if(!moved&&Math.hypot(dx,dy)<4)return
+   moved=true
+   if(!surface.hasPointerCapture(e.pointerId)&&e.isTrusted)surface.setPointerCapture(e.pointerId)
+   const {x,y,s}=this.state,z=clamp(s*next[2]/prev[2],this.min,this.max)
+   this.state={x:next[0]+(x-prev[0])*z/s,y:next[1]+(y-prev[1])*z/s,s:z}
+   const dt=Math.max(5,e.timeStamp-time)
+   velocity=[dx,dy].map((d,j)=>touches.size>1?0:mix(velocity[j],clamp(d/dt,-3,3),1-Math.exp(-dt/32)))
+   time=e.timeStamp;prev=next;this.queue()
+  }
+  surface.onpointercancel=surface.onpointerup=surface.onlostpointercapture=e=>{
+   if(!touches.delete(e.pointerId))return
+   if(touches.size){prev=gesture();time=e.timeStamp;velocity=[0,0];return}
+   if(!moved||reduced.matches||e.type!=='pointerup'||e.timeStamp-time>80)return
+   const [vx,vy]=velocity
+   if(Math.hypot(vx,vy)>.06){
+    const {x,y,s}=this.state
+    this.fly({x:x+vx*158,y:y+vy*158,s},650,t=>(1-Math.exp(-4*t))/(1-Math.exp(-4)))
+   }
+  }
+  surface.addEventListener('click',e=>{if(moved&&e.detail)e.stopImmediatePropagation()},true)
+  surface.ondblclick=e=>{
+   if(e.target.closest('[data-id],button'))return
+   rect=surface.getBoundingClientRect();this.zoom(1.7,...point(e))
+  }
+ }
+ stop(){this.animation=null}
+ queue(){
+  if(this.frame)return
+  this.frame=requestAnimationFrame(now=>{
+   this.frame=0
+   const a=this.animation
+   if(a){
+    const t=clamp((now-a.start)/a.ms,0,1),k=a.ease(t)
+    const {from,to}=a
+    this.state={x:mix(from.x,to.x,k),y:mix(from.y,to.y,k),s:mix(from.s,to.s,k)}
+    if(t<1)this.queue()
+    else{this.stop();this.state=to}
+   }
+   this.paint(this.state)
+  })
+ }
+ fly(to,ms=525,ease=t=>t*t*(3-2*t)){
+  if(!ms||reduced.matches){this.stop();this.state=to;this.paint(to);return}
+  this.animation={from:this.state,to,ms,start:performance.now(),ease}
+  this.queue()
+ }
+ zoom(f,cx=this.el.clientWidth/2,cy=this.el.clientHeight/2){
+  const {x,y,s}=this.animation?.wheel?this.animation.to:this.state
+  const z=clamp(s*f,this.min,this.max)
+  this.fly({x:cx+(x-cx)*z/s,y:cy+(y-cy)*z/s,s:z},205,t=>1-(1-t)**3)
+  if(this.animation)this.animation.wheel=true
+ }
+ aim(x,y,s,cx=this.el.clientWidth/2,cy=this.el.clientHeight/2,ms){
+  s=clamp(s,this.min,this.max)
+  this.fly({x:cx-x*s,y:cy-y*s,s},ms)
+ }
+}
+const transform=({x,y,s})=>`translate3d(${x}px,${y}px,0) scale(${s})`
 const phone=()=>innerWidth<=600&&innerHeight>=625
-function place(){
- stage.firstChild.style.transform=`translate(${tx}px,${ty}px) scale(${scale})`
- el('near').hidden=!phone()||Math.abs(scale-base)>.001||Math.abs(tx-(innerWidth-W*scale)/2)>4||Math.abs(ty-initialY)>4
- $('.pct').textContent=Math.round(100*scale/base)+'%'
-}
-let initialY=0
-function fit(){
- let h=innerHeight-(innerWidth<=1050?185:150)
+let home,percent,base
+const positions=new Map()
+const camera=new Camera(stage,p=>{
+ const svg=stage.firstChild
+ svg.style.transform=transform(p)
+ const fan=mode==='fan'
+ const fade=(a,b)=>clamp((p.s-a)/(b-a),0,1).toFixed(2)
+ const names=fan?fade(.16,.51):fade(.16,.56),details=fade(.52,1.05)
+ if(svg.style.getPropertyValue('--names')!==names)svg.style.setProperty('--names',names)
+ if(svg.style.getPropertyValue('--details')!==details)svg.style.setProperty('--details',details)
+ const pct=Math.round(100*p.s/base)+'%'
+ if(percent.textContent!==pct)percent.textContent=pct
+ el('near').hidden=!!tab||!phone()||Math.abs(p.s-base)>.001||Math.hypot(p.x-home.x,p.y-home.y)>4
+})
+function bounds(){
+ const h=innerHeight-(innerWidth<=1050?185:150)
  base=Math.max(.06,Math.min((innerWidth-24)/W,h/H))
- scale=base;tx=(innerWidth-W*scale)/2;ty=phone()?83:73+(h-H*scale)/2;initialY=ty
- el('near').style.top=ty+H*scale+14+'px';place()
+ camera.min=base*.48;camera.max=Math.max(3,base*4)
+ home={s:base,x:(innerWidth-W*base)/2,y:phone()?83:73+(h-H*base)/2}
+ el('near').style.top=home.y+H*base+14+'px'
+}
+function fit(ms=455){
+ bounds();camera.fly(home,ms)
 }
 function centerOn(i){
- scale=Math.max(.95,base);tx=(innerWidth-(innerWidth>650&&!side.hidden?432:0))/2-X(i)*scale
- ty=(innerWidth>650?innerHeight*.45:innerHeight*.14)-Y(i)*scale;place()
+ if(!positions.has(i)){mode='tree';draw()}
+ const [x,y]=positions.get(i)
+ const wide=innerWidth>650
+ camera.aim(x,y,Math.max(mode==='fan'?1.3:1.04,camera.state.s,base), (innerWidth-(wide&&!side.hidden?435:0))/2,wide?innerHeight*.47:innerHeight*.14)
 }
-function zoom(f,x=innerWidth/2,y=innerHeight/2){
- const n=Math.max(base*.48,Math.min(Math.max(3,base*4),scale*f))
- tx=x-(x-tx)*n/scale;ty=y-(y-ty)*n/scale;scale=n;place()
+let lastSize
+window.onresize=()=>{
+ if(!db||!home)return
+ if(viewer.open){fitImage(0);return}
+ const [w,h]=lastSize,p=camera.state
+ lastSize=[innerWidth,innerHeight]
+ if(Math.hypot(p.x-home.x,p.y-home.y)<2)fit(0)
+ else{bounds();camera.fly({...p,x:p.x+(innerWidth-w)/2,y:p.y+(innerHeight-h)/2},0)}
+ if(!el('atlas')?.offsetWidth)return
+ flyPlace(placeId,0)
 }
-let moved=false,points=new Map()
-stage.onwheel=e=>{e.preventDefault();zoom(Math.exp(-e.deltaY*.0015),e.clientX,e.clientY)}
-stage.onpointerdown=e=>{
- if(!points.size)moved=false
- points.set(e.pointerId,[e.clientX,e.clientY])
- if(points.size>1)moved=true
-}
-const dist=()=>{const [a,b]=points.values();return Math.hypot(a[0]-b[0],a[1]-b[1])}
-stage.onpointermove=e=>{
- const a=points.get(e.pointerId);if(!a)return
- const dx=e.clientX-a[0],dy=e.clientY-a[1]
- if(!moved&&Math.hypot(dx,dy)<4)return
- moved=true;stage.setPointerCapture(e.pointerId)
- const before=points.size===2?dist():0
- points.set(e.pointerId,[e.clientX,e.clientY])
- if(before){const [p,q]=points.values();zoom(dist()/before,(p[0]+q[0])/2,(p[1]+q[1])/2)}
- else{tx+=dx;ty+=dy;place()}
-}
-stage.onpointerup=stage.onpointercancel=e=>points.delete(e.pointerId)
-stage.ondblclick=e=>{if(!e.target.closest('[data-id]'))zoom(1.55,e.clientX,e.clientY)}
-window.onresize=()=>{if(db&&!tab)fit()}
 function source(url,t='Открыть источник ↗'){
  return `<a href="${url}" rel="noreferrer noopener" target="_blank">${t}</a>`
 }
 const records=items=>items.map(([t,d,u])=>`<section><h3>${t}</h3><p>${d.replace(/\x60([^\x60]+)\x60/g,'<code>$1</code>')}</p>${u?source(u):''}</section>`).join('')
 const sections=()=>Object.values(db.research)
+function thumb(d){return `<img loading="lazy" decoding="async" src="${d.thumb||db.images[d.index]}" alt="">`}
+function docRow(d){return `<button class="item document" data-pic="${d.index}">${thumb(d)}<div>${d.title}<div class="sub">${d.trust}</div></div><span>↗</span></button>`}
 function docs(){
- return `<small>Семейный архив</small><h1>Документы</h1><p>Два фрагмента одного древа. Откройте снимок, чтобы проверить подписи, линии и свёрнутые ветви.</p>
- <div class="gallery">${db.images.map((v,i)=>`<button data-pic="${i}"><img src="${v}" alt="Фрагмент древа ${i+1}"><small>Снимок 0${i+1}</small><h3>${db.info.gallery[i]}</h3></button>`).join('')}</div>
+ const kinds=['Все',...new Set(db.docs.map(d=>d.kind))]
+ return `<small>Семейный архив · ${db.docs.length} изображений</small><h1>Документы</h1>
+ <p>Откройте лист, чтобы сверить запись с расшифровкой. Связь военных документов с семьёй пока проверяется.</p>
+ <div class="chips">${kinds.map((k,j)=>`<button data-kind="${j}" aria-pressed="${!j}">${k}</button>`).join('')}</div>
+ <div class="gallery">${db.docs.map(d=>`<button data-pic="${d.index}" data-group="${kinds.indexOf(d.kind)}">${thumb(d)}<small>${d.kind} · ${num(d.index+1)}</small><h3>${d.title}</h3><span class="muted">${d.trust}</span></button>`).join('')}</div>
  <small>Найдено в открытых источниках</small>${records(sections()[1])}`
 }
-function showImg(i){
- pic=i;imgScale=1
- el('imagepane').innerHTML='<img alt="Снимок '+(pic+1)+'" src="'+db.images[pic]+'">'
+const pane=el('imagepane')
+const scan=new Camera(pane,p=>{
+ if(pane.firstChild)pane.firstChild.style.transform=transform(p)
+})
+let pic=0,album=[],imageBase
+function showImg(i,step=false){
+ if(!step){
+  const cards=tab===1?[...paper.querySelectorAll('.gallery button:not([hidden])')].map(b=>+b.dataset.pic):[]
+  album=cards.includes(i)?cards:db.docs.map(d=>d.index)
+ }
+ pic=i
+ const d=db.docs[i],img=new Image()
+ el('counter').textContent=(album.indexOf(i)+1)+' / '+album.length
+ el('transcript').innerHTML=`<small>${d.kind} · ${d.trust}</small><h2>${d.title}</h2><p>${d.source}</p>
+ ${d.zone?'<button data-do="detail">Увеличить запись ↗</button>':''}
+ <h3>${d.kind==='Портрет'?'Описание':'Расшифровка фрагмента'}</h3><p>${d.body}</p>
+ ${d.url?source(d.url):''}<div>${relatives(d.who.length<8?d.who:[])}</div>`
+ el('transcript').scrollTop=0
  if(!viewer.open)viewer.showModal()
- setImg(1)
+ scan.stop();img.draggable=false;img.alt=d.title;img.hidden=true
+ img.onload=()=>{
+  if(pane.firstChild!==img)return
+  img.hidden=false;fitImage(0);appear(pane)
+ }
+ pane.replaceChildren(img);img.src=db.images[pic]
 }
-function setImg(n){
- const d=el('imagepane'),im=d.firstChild
- imgScale=Math.max(.5,Math.min(n,10))
- im.style.width=imgScale*Math.min(d.clientWidth-34,(d.clientHeight-34)*(pic?1287/951:1940/1007))+'px'
+function fitImage(ms=370,detail=false){
+ const img=pane.firstChild
+ if(!img?.naturalWidth)return
+ const w=img.naturalWidth,h=img.naturalHeight
+ imageBase=Math.min((pane.clientWidth-24)/w,(pane.clientHeight-24)/h)
+ scan.min=imageBase*.6;scan.max=Math.max(3,12*imageBase)
+ const [x,y,z]=detail?db.docs[pic].zone:[.5,.5,1]
+ scan.aim(x*w,y*h,z*imageBase,undefined,undefined,ms)
+}
+function stepImage(n){showImg(album[(album.indexOf(pic)+n+album.length)%album.length],true)}
+viewer.onclose=()=>{scan.stop();pane.replaceChildren()}
+viewer.onkeydown=e=>{
+ if(e.key==='ArrowRight')stepImage(1)
+ if(e.key==='ArrowLeft')stepImage(-1)
+ if(e.key==='+')scan.zoom(1.4)
+ if(e.key==='-')scan.zoom(1/1.4)
 }
 function relatives(ids){return ids.map(i=>`<button class="linkbtn" data-id="${i}">${label(get(i))} ›</button>`).join('')}
 function historyPage(){
- const events=db.info.events
- return '<small>По материалам поиска</small><h1>Хроника</h1><p>Даты относятся к человеку из донесения. Его связь с семьёй вероятна и требует проверки. На исходных снимках дат нет.</p>'+events.map(([y,t,d],j)=>`<div class="timeline"><h2>${y}</h2><div><h3>${t}</h3><p>${d}</p>${relatives(j===2?[22,23]:[22])} ${source(sections()[1][+(j===3)][2],'Источник ↗')}</div></div>`).join('')
+ const years=[...new Set(db.chronicle.map(e=>e.year))]
+ return `<small>По материалам поиска</small><h1>Хроника</h1><p>Даты относятся к людям из документов. На семейных снимках дат нет. Выберите год или откройте нужный лист.</p>
+ <div class="chips years">${years.map(y=>`<button data-year="${y}">${y}</button>`).join('')}</div>
+ ${db.chronicle.map(({year,title,body,doc,url,who,trust},j)=>`<div class="timeline" data-date="${year}"><h2>${year===db.chronicle[j-1]?.year?'':year}</h2><div>
+ ${doc!=null?`<button class="sheet" data-pic="${doc}" aria-label="Открыть документ">${thumb(db.docs[doc])}</button>`:''}
+ <small>${trust}</small><h3>${title}</h3><p>${body}</p>${relatives(who)} ${source(url||db.docs[doc].url,'Источник ↗')}</div></div>`).join('')}`
 }
+let atlas,placeId=-1
 function places(){
- const [shape,rivers,coord]=db.geo
- return `<small>${db.info.region}</small><h1>Места семьи</h1><div class="map"><svg viewBox="-22 -10 750 630" aria-label="Родная деревня на карте"><defs><clipPath id="border"><path d="${shape}"/></clipPath></defs>
- <path d="${shape}" fill="#e1e7db" stroke="#bbc5b5" stroke-width="2"/><path d="${rivers}" fill="none" stroke="#aec9d2" stroke-width="3" clip-path="url(#border)"/>
- ${svgText(309,300,db.info.country,22,'sans','opacity=".6"')}
- <g transform="translate(${coord})" class="person" data-id="32" role="button" tabindex="0" aria-label="${db.info.location}"><circle r="30" fill="#bb7f50" opacity=".23"/><circle r="13" fill="#935b38" stroke="white" stroke-width="3"/><rect x="-94" y="-75" width="188" height="46" rx="23" fill="#fffdf7"/>${svgText(0,-44,db.info.location,25)}</g></svg>
- <div><h2>${db.info.location}</h2><p>${db.info.description}</p>${row(32)}<p class="muted">${db.info.point}</p>${source(db.info.url,'Открыть в OpenStreetMap ↗')}</div></div>
- <p class="muted">Контуры и реки · ${source('https://www.naturalearthdata.com/','Natural Earth')}. Отметка соответствует центру деревни.</p>${records(sections()[2])}`
+ const [borders,water]=db.land
+ return `<small>География поиска</small><h1>Места семьи</h1>
+ <div class="chips" id="stops"><button data-place="-1">Обзор</button>${db.places.map((a,i)=>`<button data-place="${i}">${a.title}</button>`).join('')}</div>
+ <div class="atlasBox"><div id="atlas"><svg width="1400" height="630" aria-label="Карта исследования">
+ <path d="${borders}" fill="none" stroke="#899980" stroke-width="1.6" vector-effect="non-scaling-stroke"/>
+ <path d="${water}" fill="none" stroke="#a0c6d8" stroke-width="1.6" vector-effect="non-scaling-stroke"/>
+ ${db.regions.map(([x,y,name])=>svgText(x,y,name,24,'sans','opacity=".57"')).join('')}</svg>
+ ${db.places.map((a,i)=>`<button class="pin" data-place="${i}">${a.title}</button>`).join('')}</div>
+ <div class="pill mapzoom"><button data-do="out">−</button><button data-place="-1" aria-label="Обзор карты">${icon('fit')}</button><button data-do="in">+</button></div></div>
+ <div id="location"></div><p class="muted">Условные точки населённых пунктов · границы и реки ${source('https://www.naturalearthdata.com/','Natural Earth')}. Внешние карты открываются отдельно.</p>${records(sections()[2])}`
+}
+function initAtlas(){
+ const box=el('atlas'),pins=[...box.querySelectorAll('.pin')]
+ atlas=new Camera(box,p=>{
+  box.firstChild.style.transform=transform(p)
+  pins.forEach((b,j)=>{
+   const a=db.places[j]
+   b.style.transform=`translate3d(${p.x+a.x*p.s}px,${p.y+a.y*p.s}px,0) translate(-50%,-100%)`
+  })
+ })
+ flyPlace(-1,0)
+}
+function flyPlace(i,ms=730){
+ const a=db.places[i],w=atlas.el.clientWidth,h=atlas.el.clientHeight
+ placeId=i;atlas.width=w
+ const s=Math.min((w-94)/873,h/320)
+ atlas.min=s*.78;atlas.max=4
+ atlas.aim(a?.x??756,a?.y??316,a?Math.max(s*2.7,1.08):s,w/2,h*.54,ms)
+ paper.querySelectorAll('[data-place]').forEach(b=>b.setAttribute('aria-pressed',+b.dataset.place===i))
+ const loc=el('location')
+ loc.innerHTML=a?`<small>${a.trust}</small><h2>${a.title}</h2><p>${a.body}</p>${relatives(a.who)} ${source(a.url)}<p class="muted">${a.point||''}</p>`:'<h3>От семейного рассказа к документам</h3><p>Выберите точку на карте. Место рождения, место призыва и район поиска отмечены отдельно.</p>'
+ appear(loc)
 }
 function story(){
  const group=(title,rows,open=false)=>`<details ${open?'open':''}><summary>${title}</summary>${records(rows)}</details>`
@@ -252,6 +507,7 @@ function story(){
  <p>${sections()[0][0][1]}</p>
  <div class="bar" style="flex-wrap:wrap"><button data-do="report" class="linkbtn">Скачать отчёт ↓</button><button data-do="json" class="linkbtn">Данные JSON ↓</button></div>
  <p class="muted" style="font-size:13px">Скачанные файлы содержат имена и связи в открытом виде. Храните их отдельно от публичного сайта.</p>
+ <details open><summary>Новые находки и гипотезы</summary>${db.findings.map(finding).join('')}</details>
  <details><summary>Все ${all().length} карточек и связи</summary><div class="tablewrap"><table><thead><tr><th>№</th><th>Человек</th><th>Пол</th><th>Уровень</th><th>Родители</th><th>Пара</th><th>Дети</th><th>Ещё</th></tr></thead><tbody>${all().map(a=>`<tr><td>${num(a.id)}</td><td><button data-id="${a.id}">${fullname(a)}</button></td><td>${a.sex}</td><td>${a.level}</td><td>${links(a.parents)}</td><td>${links(a.partner)}</td><td>${links(a.children)}</td><td>${a.hidden||'—'}</td></tr>`).join('')}</tbody></table></div></details>
  <details><summary>Свёрнутые ветви · ${hidden.length}</summary>${hidden.sort((a,b)=>b.hidden-a.hidden).map(a=>row(a.id)).join('')}</details>
  ${group('Как прочитана схема',sections()[0].slice(1))}${group('Архивные находки',sections()[1])}${group('География и время',sections()[2])}${group('Как найти старшие поколения',sections()[3],true)}${group('Запросы для поиска',sections()[4])}`
@@ -264,29 +520,55 @@ function save(type){
  a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)
 }
 document.addEventListener('click',e=>{
- if(!db||stage.contains(e.target)&&moved&&e.detail)return
- const b=e.target.closest('[data-do],[data-tab],[data-id],[data-mode],[data-pic]')
- if(!b){if(stage.contains(e.target))side.hidden=true;return}
+ if(!db)return
+ const b=e.target.closest('button,g[data-id]')
+ if(!b){if(stage.contains(e.target))hideProfile();return}
  const d=b.dataset
- if(d.tab!==undefined)return go(+d.tab)
- if(d.pic!==undefined)return showImg(+d.pic)
- if(d.id)return profile(+d.id)
- if(d.mode){mode=d.mode;side.hidden=true;go(0);return}
+ if(d.tab!=null)return go(+d.tab)
+ if(d.pic!=null)return showImg(+d.pic)
+ if(d.id){viewer.close();return profile(+d.id)}
+ if(d.panel!=null)return profile(focus,+d.panel,false)
+ if(d.mode){mode=d.mode;side.hidden=true;panelOpen=false;go(0,true);return}
+ if(d.place!=null)return flyPlace(+d.place)
+ if(d.kind!=null){
+  paper.querySelectorAll('[data-kind]').forEach(v=>v.setAttribute('aria-pressed',v===b))
+  paper.querySelectorAll('[data-group]').forEach(v=>v.hidden=+d.kind!==0&&v.dataset.group!==d.kind)
+  return appear($('.gallery'))
+ }
+ if(d.year){
+  paper.querySelectorAll('[data-year]').forEach(v=>v.setAttribute('aria-pressed',v===b))
+  const y=$(`[data-date="${d.year}"]`).getBoundingClientRect().top
+  const bar=$('.years')
+  bar.scrollTo({left:b.offsetLeft-bar.clientWidth/2+b.offsetWidth/2,behavior:reduced.matches?'instant':'smooth'})
+  paper.scrollBy({top:y-bar.offsetHeight-81,behavior:reduced.matches?'instant':'smooth'})
+  return
+ }
  switch(d.do){
   case 'focus':
    root=focus;depth=Math.max(2,get(root).level)
-   mode=get(root).parents.length?'fan':'tree';go(0)
+   mode=get(root).parents.length?'fan':'tree';panelOpen=false;side.hidden=true;go(0,true)
    if(mode==='tree')centerOn(root)
    break
-  case 'hide':side.hidden=true;break
+  case 'hide':hideProfile();break
   case 'close':b.closest('dialog').close();break
   case 'fit':fit();break
-  case 'minus':zoom(.8);break
-  case 'plus':zoom(1.25);break
-  case 'less':setImg(imgScale/1.35);break
-  case 'more':setImg(imgScale*1.35);break
-  case 'reset':setImg(1);break
-  case 'next':showImg(1-pic);break
+  case 'minus':camera.zoom(.8);break
+  case 'plus':camera.zoom(1.25);break
+  case 'in':atlas.zoom(1.35);break
+  case 'out':atlas.zoom(1/1.35);break
+  case 'less':scan.zoom(1/1.35);break
+  case 'more':scan.zoom(1.35);break
+  case 'reset':fitImage();break
+  case 'detail':fitImage(480,true);break
+  case 'next':stepImage(1);break
+  case 'prev':stepImage(-1);break
+  case 'transcript':{
+   const {clientWidth:w,clientHeight:h}=pane,{x,y,s}=scan.state
+   viewer.classList.toggle('expanded')
+   fitImage(0)
+   if(s>imageBase*1.04)scan.aim((w/2-x)/s,(h/2-y)/s,s,undefined,undefined,0)
+   break
+  }
   case 'report':case 'json':save(d.do);break
  }
 })
