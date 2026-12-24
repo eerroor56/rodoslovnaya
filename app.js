@@ -47,7 +47,7 @@ el('lock').onclick=()=>location.reload()
 el('brand').onclick=()=>{mode='fan';root=focus=37;depth=4;go(0)}
 const names=['Древо','Документы','Хроника','Места','История']
 function go(i){
- tab=i;side.hidden=true;stage.hidden=i!==0;paper.hidden=i===0
+ tab=i;side.hidden=true;stage.hidden=i!==0;paper.hidden=i===0;el('near').hidden=true
  el('nav').innerHTML=names.map((n,j)=>`<button data-tab="${j}" class="${i===j?'selected':''}">${n}</button>`).join('')
  el('tools').innerHTML=''
  if(!i){draw();return}
@@ -153,6 +153,11 @@ function tree(){
 }
 function draw(){
  const isFan=mode==='fan'
+ const a=get(root)
+ const sib=a.parents.length?get(a.parents[0]).children.filter(k=>k!==root):[]
+ el('near').innerHTML='<button data-id="'+root+'" class="nearTitle">'+avatar(a)+'<h3>'+label(a)+'</h3> ›</button>'+
+   [['Родители',a.parents],['Пара',a.partner],['Дети',a.children],['Братья и сёстры',sib]].map(([title,ids])=>ids.length?'<div><small>'+title+'</small>'+relatives(ids)+'</div>':'').join('')
+ el('near').scrollTop=0
  el('tools').innerHTML=`<div class="pill"><button class="${isFan?'selected':''}" data-mode="fan">Веер</button><button class="${!isFan?'selected':''}" data-mode="tree">Все · ${all().length}</button></div>
  ${isFan?'<div class="pill"><select aria-label="Глубина веера" id="depth">'+[2,3,4,5].filter(n=>n<=Math.max(2,get(root).level)).map(n=>'<option value="'+n+'" '+(n===depth?'selected':'')+'>'+n+' покол.'+'</option>').join('')+'</select></div>':''}
  <div class="pill zoom"><button title="Уменьшить" data-do="minus">−</button><button class="pct" title="Вписать" data-do="fit"></button><button title="Увеличить" data-do="plus">+</button></div>
@@ -162,14 +167,18 @@ function draw(){
  if(isFan)el('depth').onchange=e=>{depth=+e.target.value;draw()}
  fit()
 }
+const phone=()=>innerWidth<=600&&innerHeight>=625
 function place(){
  stage.firstChild.style.transform=`translate(${tx}px,${ty}px) scale(${scale})`
+ el('near').hidden=!phone()||Math.abs(scale-base)>.001||Math.abs(tx-(innerWidth-W*scale)/2)>4||Math.abs(ty-initialY)>4
  $('.pct').textContent=Math.round(100*scale/base)+'%'
 }
+let initialY=0
 function fit(){
  let h=innerHeight-(innerWidth<=1050?185:150)
  base=Math.max(.06,Math.min((innerWidth-24)/W,h/H))
- scale=base;tx=(innerWidth-W*scale)/2;ty=73+(h-H*scale)/2;place()
+ scale=base;tx=(innerWidth-W*scale)/2;ty=phone()?83:73+(h-H*scale)/2;initialY=ty
+ el('near').style.top=ty+H*scale+14+'px';place()
 }
 function centerOn(i){
  scale=Math.max(.95,base);tx=(innerWidth-(innerWidth>650&&!side.hidden?432:0))/2-X(i)*scale
