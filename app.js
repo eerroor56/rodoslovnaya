@@ -88,18 +88,46 @@ function go(i,redraw=false){
  if(i===3&&atlas.width!==atlas.el.clientWidth)flyPlace(placeId,0)
  paper.scrollTop=pageScroll[i]||0;appear(page)
 }
-const all=()=>db.people, get=i=>people[i], fullname=a=>a.patronymic?a.name.replace(' ',' '+a.patronymic+' '):a.name
-const initials=a=>[6,7].includes(a.id)?'?':a.id===23?'АБ':a.name.split(' ').map(v=>v[0]).join('')
+const all=()=>db.people, get=i=>people[i], fullname=a=>a.full||a.name
+const initials=a=>[a.first?.[0],a.surname?.[0]].join('')||'?'
 const num=n=>String(n).padStart(2,'0')
 function avatar(a){return `<span class="avatar ${a.id===37?'center':a.sex==='Ж'?'fem':''}">${initials(a)}</span>`}
-function label(a){return [6,7].includes(a.id)?'Без имени · '+num(a.id):a.name}
+function label(a){return !a.first?a.name+' · '+num(a.id):a.name}
 function row(i){
  const a=get(i)
- return `<button data-id="${i}" class="item">${avatar(a)}<div>${fullname(a)}<div class="sub">Поколение ${a.level} · № ${num(i)}${a.hidden?' · ещё '+a.hidden:''}</div></div><span>›</span></button>`
+ return `<button data-id="${i}" class="item">${avatar(a)}<div>${fullname(a)}<div class="sub">${[a.maiden?'до брака '+a.maiden:'',a.years,'Уровень '+a.level,'№ '+num(i)].filter(Boolean).join(' · ')}</div></div><span>›</span></button>`
+}
+function siblings(a){
+ return [...new Set(a.parents.flatMap(k=>get(k).children))].filter(k=>k!==a.id)
+}
+function ancestry(i){
+ const parents=get(i).parents
+ return parents.length?1+Math.max(...parents.map(ancestry)):1
+}
+function vital(a,field){
+ const values=[...new Set(a.versions.map(v=>v[field]).filter(Boolean))]
+ return values.length?`<div class="fact"><small>${field==='birth'?'Рождение':a.id===9?'Пропажа без вести':'Смерть'}</small>${values.join('<br>')}</div>`:''
+}
+function familyRecord(a){
+ const notes=[...new Set(a.versions.flatMap(v=>v.notes))]
+ return `<section><small>Семейный GED</small>
+ ${a.maiden?`<div class="fact"><small>До брака</small>${a.maiden}</div>`:''}
+ ${vital(a,'birth')}${vital(a,'death')}
+ ${a.unions.filter(u=>u.date).map(u=>`<div class="fact"><small>Брак · ${u.date}</small>${fullname(get(u.partner))}</div>`).join('')}
+ ${notes.length?`<div class="note">${notes.join('<br>')}</div>`:''}
+ ${a.versions.length>1?'<p class="muted">Две записи сведены в одну карточку. Исходные варианты доступны на вкладке «Источники».</p>':''}</section>`
+}
+function evidence(a){
+ return a.versions.map(v=>`<section><small>Genotek · запись ${v.record}</small><p>${v.names.map(n=>n.replaceAll('/','')).join('<br>')||'Без имени'}</p>
+ ${v.birth?`<p>Рождение · ${v.birth}</p>`:''}
+ ${v.death?`<p>${a.id===9?'Пропажа без вести':'Смерть'} · ${v.death}</p>`:''}
+ ${v.notes.join('<br>')}
+ ${v.media.length?`<p class="muted">В выгрузке есть только внешние ссылки. Срок их действия мог истечь.</p>${v.media.map((u,j)=>source(u,'Фото '+(j+1)+' ↗')).join(' · ')}`:''}</section>`).join('')
 }
 function mark(){
- stage.querySelector('.chosen')?.classList.remove('chosen')
- stage.querySelector(`[data-id="${focus}"]`)?.classList.add('chosen')
+ stage.querySelectorAll('.chosen,.related').forEach(n=>n.classList.remove('chosen','related'))
+ stage.querySelectorAll(`[data-id="${focus}"]`).forEach(n=>n.classList.add('chosen'))
+ stage.querySelectorAll('[data-line~="'+focus+'"]').forEach(n=>n.classList.add('related'))
 }
 function profile(i,which=0,fly=true){
  finder.close()
@@ -107,22 +135,21 @@ function profile(i,which=0,fly=true){
  closing?.cancel();closing=null
  const changed=focus!==i||side.hidden||fly
  focus=i;panelTab=which;panelOpen=true
- const a=get(i),sib=a.parents.length?get(a.parents[0]).children.filter(k=>k!==i):[]
+ const a=get(i),sib=siblings(a)
  const group=(t,v)=>v.length?`<section><small>${t}</small>${v.map(row).join('')}</section>`:''
  const files=db.docs.filter(d=>d.who.includes(i))
  const facts=db.findings.filter(d=>d.who.includes(i))
- const about=`<section><small>Семейная схема</small>${a.note?'<p>'+a.note+'</p>':''}
- <p>${a.parents.length?'Родители · '+a.parents.map(k=>label(get(k))).join(' и '):'Родители на схеме не указаны.'}</p>
+ const about=`${familyRecord(a)}<section>
+ <p>${a.parents.length?'Родители · '+a.parents.map(k=>label(get(k))).join(' и '):'Родители в файле не указаны.'}</p>
  ${a.partner.length?'<p>Пара · '+a.partner.map(k=>label(get(k))).join(', ')+'</p>':''}
- ${a.hidden?'<div class="note">Свёрнутая ветвь · ещё '+a.hidden+'. Имена и степень родства скрыты.</div>':''}
  <button class="linkbtn" data-panel="1">Все связи ›</button></section>
  ${facts.map(finding).join('')}
  ${files.filter(d=>d.index>1).slice(0,2).map(docRow).join('')}`
- const proof=`<p class="muted">${a.ribbon?'На карточке есть чёрная лента. ':''}${a.level===1?'Над карточкой видны пустые поля «Отец» и «Мать».':''}</p>
+ const proof=`${evidence(a)}${a.src?`<p class="muted">На снимке · ${a.originalName}${a.originalHidden?' · ещё '+a.originalHidden:''}${a.ribbon?' · с лентой':''}</p>`:''}
  ${files.map(docRow).join('')}${facts.map(finding).join('')}`
- const family=group('Родители',a.parents)+group('Пара',a.partner)+group('Дети',a.children)+group('Братья и сёстры',sib)
+ const family=group('Родители',a.parents)+a.unions.map(u=>group(u.date?'Брак · '+u.date:'Пара',[u.partner])+group('Дети этой пары',u.children)).join('')+group('Братья и сёстры',sib)||'<p class="note">В семейном файле нет связанных записей.</p>'
  const journal=`<p class="muted">Записи шифруются и хранятся только в этом браузере. При очистке данных сайта они исчезнут.</p><textarea id="memo" rows="7" maxlength="12000" autocomplete="off" spellcheck="false" aria-label="Личная заметка" disabled></textarea><p class="muted" id="status" role="status">Открываем запись…</p>`
- side.innerHTML=`<div class="bar"><small>Поколение ${a.level} · № ${num(i)} · ${a.sex}</small><div class="grow"></div><button class="dismiss" data-do="hide" aria-label="Закрыть карточку">×</button></div>
+ side.innerHTML=`<div class="bar"><small>Уровень ${a.level} · № ${num(i)} · ${a.sex}</small><div class="grow"></div><button class="dismiss" data-do="hide" aria-label="Закрыть карточку">×</button></div>
  <div class="portrait">${avatar(a)}<h2>${fullname(a)}</h2></div>
  <button class="dark" data-do="focus">Показать в центре древа</button>
  <div class="subnav">${tabs.map((t,j)=>`<button data-panel="${j}" aria-pressed="${which===j}">${t}</button>`).join('')}</div>
@@ -176,7 +203,7 @@ function find(){
 const norm=v=>v.toLowerCase().replaceAll('ё','е').replaceAll('ь','')
 function filter(){
  const q=norm(el('query').value.trim()).split(/\s+/)
- const rows=all().filter(a=>q.every(t=>norm(fullname(a)+' '+num(a.id)).includes(t)))
+ const rows=all().filter(a=>q.every(t=>norm([fullname(a),a.originalName,a.maiden,a.birth,a.death,a.years,num(a.id)].join(' ')).includes(t)))
  el('results').innerHTML=rows.map(a=>row(a.id)).join('')||'<p class="note">Совпадений нет. Попробуйте часть фамилии.</p>'
 }
 el('query').oninput=filter;el('search').onclick=find
@@ -188,7 +215,7 @@ document.addEventListener('keydown',e=>{
  if(e.key==='Enter'&&e.target===el('query'))el('results').querySelector('button')?.click()
  if(['Enter',' '].includes(e.key)&&e.target.matches('g[data-id]')){e.preventDefault();profile(+e.target.dataset.id)}
 })
-const groupStart=i=>`<g class="person" role="button" tabindex="0" aria-label="${label(get(i))}" data-id="${i}"><title>${fullname(get(i))} · поколение ${get(i).level}</title>`
+const groupStart=i=>`<g class="person" role="button" tabindex="0" aria-label="${label(get(i))}" data-id="${i}"><title>${fullname(get(i))} · уровень ${get(i).level}</title>`
 const svgText=(x,y,n,s,cl='',attrs='')=>`<text x="${x}" y="${y}" font-size="${s}" class="${cl}" ${attrs}>${n}</text>`
 let W,H
 function fan(){
@@ -200,8 +227,8 @@ function fan(){
   const a=get(i),r=88+138*(lev-1),t=(start+end)/2,[x,y]=pt(r+69,t)
   const c=lev===1?(start<0?'#d8cbb1':'#aac2c5'):colors[branch]
   const angle=t>0?t-90:t+90,op=lev===1?.93:1.04-lev*.15
-  const [first,last]=i?a.name.split(' '):['Нет','данных']
-  const sz=lev===4?14:lev===3?17:18
+  const [first,last]=i?[a.first||a.surname,a.first?a.surname:'']:['Нет','данных']
+  const sz=Math.min(lev>=4?14:lev===3?17:18,210/Math.max(first.length,last.length,1))
   if(i){positions.set(i,[cx+x,cy+y]);out+=groupStart(i)}
   out+=`<path class="sector" d="${arc(r,r+138,start,end)}" fill="${i?c:'#edece5'}" fill-opacity="${i?op:.8}" stroke="#fffdf7" stroke-width="2.5"/>`
   if(i||lev<3){
@@ -209,7 +236,7 @@ function fan(){
    const detail=lev===1?(a?.sex==='М'?'ОТЕЦ':'МАТЬ'):''
    out+=`<g transform="translate(${x} ${y}) rotate(${angle})" class="names">`
    if(detail)out+=svgText(0,-24,detail,10,'sans details','style="letter-spacing:2px"')
-   if(i&&!detail)out+=svgText(0,39,'№ '+num(i),10,'sans details')
+   if(i&&!detail)out+=svgText(0,39,a.years||'№ '+num(i),10,'sans details')
    lines.forEach((s,j)=>out+=svgText(0,(j-(lines.length-1)/2)*sz*1.22+sz*.32+(detail?10:0),s,sz))
    out+='</g>'
   }
@@ -222,27 +249,41 @@ function fan(){
  positions.set(root,[cx,cy])
  ring(a.parents[0],1,-A,0,0);ring(a.parents[1],1,0,A,2)
  for(let j=-A;j<=A;j+=1)out+=`<path d="M${pt(R+5,j)}L${pt(R+(j%10?9:15),j)}" stroke="#99947e" opacity=".45"/>`
- out+=groupStart(root)+`<circle class="sector" r="44" stroke="#e1c49b" stroke-width="1.3" fill="#f3e4c9"/><circle r="38" fill="none" stroke="#c3a47a" opacity=".65"/>`+svgText(0,10,initials(a),29,'','font-style="italic"')+svgText(0,78,label(a),24)+svgText(0,104,'Поколение '+a.level,14,'sans','style="fill:#76786b"')+'</g></g>'
+ out+=groupStart(root)+`<circle class="sector" r="44" stroke="#e1c49b" stroke-width="1.3" fill="#f3e4c9"/><circle r="38" fill="none" stroke="#c3a47a" opacity=".65"/>`+svgText(0,10,initials(a),29,'','font-style="italic"')+svgText(0,78,label(a),24)+svgText(0,104,'Уровень '+a.level,14,'sans','style="fill:#76786b"')+'</g></g>'
  return out
 }
 const X=i=>130+get(i).x*206,Y=i=>114+205*(get(i).level-1)
 function tree(){
- W=3250;H=1050
+ W=260+Math.max(...all().map(a=>a.x))*206;H=db.genealogy.levels*205+38
  let out=''
- for(const [a,b,...kids] of db.families){
-  const y=Y(a),x=(X(a)+X(b))/2,z=y+126
-  out+=`<path d="M${X(a)} ${y}H${X(b)}M${x} ${y}V${z}M${Math.min(x,...kids.map(X))} ${z}H${Math.max(x,...kids.map(X))}${kids.map(k=>'M'+X(k)+' '+z+'V'+Y(k)).join('')}" stroke="#9faeaf" stroke-width="1.75" fill="none"/><circle cx="${x}" cy="${y}" r="3.5" fill="#829a96"/>`
+ // Route overlapping sibling bars on separate tracks between the rows.
+ const tracks=new Map()
+ for(const family of db.families){
+  const [a,b,...kids]=family,y=Y(a)
+  const split=Y(a)!==Y(b)
+  const end=split?X(a)+206:X(b),x=(X(a)+end)/2
+  const path=split?`M${X(b)} ${Y(b)+94}V${Y(b)+107}H${end}V${y}H${X(a)}`:`M${X(a)} ${y}H${end}`
+  let edges=''
+  if(kids.length){
+   const lo=Math.min(x,...kids.map(X)),hi=Math.max(x,...kids.map(X))
+   let lane=0
+   while(tracks.get(y+lane)?.some(([l,r])=>lo<=r&&hi>=l))lane++
+   if(!tracks.has(y+lane))tracks.set(y+lane,[])
+   tracks.get(y+lane).push([lo,hi])
+   const z=y+124+lane*15
+   edges=`M${x} ${y}V${z}M${lo} ${z}H${hi}${kids.map(k=>'M'+X(k)+' '+z+'V'+Y(k)).join('')}`
+  }
+  out+=`<g data-line="${family.join(' ')}" stroke="#9faeaf" stroke-width="1.75" fill="none"><path d="${path}${edges}"/><circle cx="${x}" cy="${y}" r="3.5" fill="#829a96"/></g>`
  }
  for(const a of all()){
   const i=a.id
   positions.set(i,[X(i),Y(i)])
   out+=`<g transform="translate(${X(i)} ${Y(i)})">`
-  if(a.level===1)out+='<path d="M-34 -73H34 M0 -73V-32" stroke="#b3bfbc"/>'+[-34,34].map(v=>`<rect x="${v-27}" y="-86" width="54" height="26" rx="8" fill="#fffdf6" stroke="#b2bbb5" stroke-dasharray="3 2"/>`+svgText(v,-69,v<0?'Отец':'Мать',12,'sans')).join('')
-  out+=groupStart(i)+`<rect x="-96" y="-34" width="192" height="134" fill="transparent"/><rect class="node" x="-29" y="-33" width="58" height="66" rx="14" fill="${i===37?'#eda018':a.sex==='М'?'#65bfe3':'#ec8e9d'}" stroke="${i===37?'#4c91c5':'none'}" stroke-width="4"/>`
+  if(!a.parents.length&&a.level<=2)out+='<path d="M-34 -73H34 M0 -73V-32" stroke="#b3bfbc"/>'+[-34,34].map(v=>`<rect x="${v-27}" y="-86" width="54" height="26" rx="8" fill="#fffdf6" stroke="#b2bbb5" stroke-dasharray="3 2"/>`+svgText(v,-69,v<0?'Отец':'Мать',12,'sans')).join('')
+  out+=groupStart(i)+`<rect x="-96" y="-34" width="192" height="130" fill="transparent"/><rect class="node" x="-29" y="-33" width="58" height="66" rx="14" fill="${i===37?'#eda018':a.sex==='М'?'#65bfe3':'#ec8e9d'}" stroke="${i===37?'#4c91c5':'none'}" stroke-width="4"/>`
   if(a.ribbon)out+='<path d="M4 -33h10l15 15v10Z" fill="#263134"/>'
-  out+=svgText(0,8,initials(a),23,'sans','style="fill:white"')+svgText(0,57,a.name,16,'sans names')
-  if(!a.hidden)out+=svgText(0,82,'№ '+num(i)+' · '+a.level+' поколение',13,'sans details')
-  if(a.hidden)out+='<rect class="details" x="-52" y="67" width="104" height="25" rx="12" fill="#f7e7d0"/>'+svgText(0,84,'ещё '+a.hidden,14,'sans details')
+  out+=svgText(0,8,initials(a),23,'sans','style="fill:white"')+svgText(0,57,a.name,Math.min(16,330/a.name.length),'sans names')
+  out+=svgText(0,82,[a.years,a.maiden?'ур. '+a.maiden:''].filter(Boolean).join(' · ')||'№ '+num(i),12,'sans details')
   out+='</g></g>'
  }
  return out
@@ -250,12 +291,12 @@ function tree(){
 function draw(){
  const isFan=mode==='fan'
  const a=get(root)
- const sib=a.parents.length?get(a.parents[0]).children.filter(k=>k!==root):[]
+ const sib=siblings(a)
  el('near').innerHTML='<button data-id="'+root+'" class="nearTitle">'+avatar(a)+'<h3>'+label(a)+'</h3> ›</button>'+
    [['Родители',a.parents],['Пара',a.partner],['Дети',a.children],['Братья и сёстры',sib]].map(([title,ids])=>ids.length?'<div><small>'+title+'</small>'+relatives(ids)+'</div>':'').join('')
  el('near').scrollTop=0
  el('tools').innerHTML=`<div class="pill"><button class="${isFan?'selected':''}" data-mode="fan">Веер</button><button class="${!isFan?'selected':''}" data-mode="tree">Все · ${all().length}</button></div>
- ${isFan?'<div class="pill"><select aria-label="Глубина веера" id="depth">'+[2,3,4,5].filter(n=>n<=Math.max(2,get(root).level)).map(n=>'<option value="'+n+'" '+(n===depth?'selected':'')+'>'+n+' покол.'+'</option>').join('')+'</select></div>':''}
+ ${isFan?'<div class="pill"><select aria-label="Глубина веера" id="depth">'+[2,3,4,5,6,7].filter(n=>n<=Math.max(2,ancestry(root))).map(n=>'<option value="'+n+'" '+(n===depth?'selected':'')+'>'+n+' покол.'+'</option>').join('')+'</select></div>':''}
  <div class="pill zoom"><button title="Уменьшить" data-do="minus">−</button><button class="pct" title="Вписать" data-do="fit"></button><button title="Увеличить" data-do="plus">+</button></div>
  <button class="pill square" title="Вписать целиком" data-do="fit">${icon('fit')}</button>`
  positions.clear()
@@ -363,7 +404,7 @@ const camera=new Camera(stage,p=>{
  svg.style.transform=transform(p)
  const fan=mode==='fan'
  const fade=(a,b)=>clamp((p.s-a)/(b-a),0,1).toFixed(2)
- const names=fan?fade(.16,.51):fade(.16,.56),details=fade(.52,1.05)
+ const names=fan?fade(.16,.51):fade(.09,.43),details=fade(.52,1.05)
  if(svg.style.getPropertyValue('--names')!==names)svg.style.setProperty('--names',names)
  if(svg.style.getPropertyValue('--details')!==details)svg.style.setProperty('--details',details)
  const pct=Math.round(100*p.s/base)+'%'
@@ -407,7 +448,7 @@ function docRow(d){return `<button class="item document" data-pic="${d.index}">$
 function docs(){
  const kinds=['Все',...new Set(db.docs.map(d=>d.kind))]
  return `<small>Семейный архив · ${db.docs.length} изображений</small><h1>Документы</h1>
- <p>Откройте лист, чтобы сверить запись с расшифровкой. Связь военных документов с семьёй пока проверяется.</p>
+ <p>Откройте лист, чтобы сверить запись с расшифровкой. Данные семьи указаны в карточках. Подписи к сканам отражают чтение документов.</p>
  <div class="chips">${kinds.map((k,j)=>`<button data-kind="${j}" aria-pressed="${!j}">${k}</button>`).join('')}</div>
  <div class="gallery">${db.docs.map(d=>`<button data-pic="${d.index}" data-group="${kinds.indexOf(d.kind)}">${thumb(d)}<small>${d.kind} · ${num(d.index+1)}</small><h3>${d.title}</h3><span class="muted">${d.trust}</span></button>`).join('')}</div>
  <small>Найдено в открытых источниках</small>${records(sections()[1])}`
@@ -458,11 +499,11 @@ viewer.onkeydown=e=>{
 function relatives(ids){return ids.map(i=>`<button class="linkbtn" data-id="${i}">${label(get(i))} ›</button>`).join('')}
 function historyPage(){
  const years=[...new Set(db.chronicle.map(e=>e.year))]
- return `<small>По материалам поиска</small><h1>Хроника</h1><p>Даты относятся к людям из документов. На семейных снимках дат нет. Выберите год или откройте нужный лист.</p>
+ return `<small>По материалам поиска</small><h1>Хроника</h1><p>События из семейного GED и архивных документов. Выберите год и откройте карточку или скан.</p>
  <div class="chips years">${years.map(y=>`<button data-year="${y}">${y}</button>`).join('')}</div>
  ${db.chronicle.map(({year,title,body,doc,url,who,trust},j)=>`<div class="timeline" data-date="${year}"><h2>${year===db.chronicle[j-1]?.year?'':year}</h2><div>
  ${doc!=null?`<button class="sheet" data-pic="${doc}" aria-label="Открыть документ">${thumb(db.docs[doc])}</button>`:''}
- <small>${trust}</small><h3>${title}</h3><p>${body}</p>${relatives(who)} ${source(url||db.docs[doc].url,'Источник ↗')}</div></div>`).join('')}`
+ <small>${trust}</small><h3>${title}</h3><p>${body}</p>${relatives(who)} ${url||doc!=null?source(url||db.docs[doc].url,'Источник ↗'):''}</div></div>`).join('')}`
 }
 let atlas,placeId=-1
 function places(){
@@ -502,19 +543,18 @@ function flyPlace(i,ms=730){
 function story(){
  const group=(title,rows,open=false)=>`<details ${open?'open':''}><summary>${title}</summary>${records(rows)}</details>`
  const links=ids=>ids.map(i=>`<button data-id="${i}">${label(get(i))} · ${num(i)}</button>`).join('')||'—'
- const hidden=all().filter(a=>a.hidden)
- return `<small>Пять поколений · ${all().length} карточек</small><h1>История семьи</h1>
+ return `<small>Genotek · ${all().length} карточек</small><h1>История семьи</h1>
  <p>${sections()[0][0][1]}</p>
  <div class="bar" style="flex-wrap:wrap"><button data-do="report" class="linkbtn">Скачать отчёт ↓</button><button data-do="json" class="linkbtn">Данные JSON ↓</button></div>
  <p class="muted" style="font-size:13px">Скачанные файлы содержат имена и связи в открытом виде. Храните их отдельно от публичного сайта.</p>
- <details open><summary>Новые находки и гипотезы</summary>${db.findings.map(finding).join('')}</details>
- <details><summary>Все ${all().length} карточек и связи</summary><div class="tablewrap"><table><thead><tr><th>№</th><th>Человек</th><th>Пол</th><th>Уровень</th><th>Родители</th><th>Пара</th><th>Дети</th><th>Ещё</th></tr></thead><tbody>${all().map(a=>`<tr><td>${num(a.id)}</td><td><button data-id="${a.id}">${fullname(a)}</button></td><td>${a.sex}</td><td>${a.level}</td><td>${links(a.parents)}</td><td>${links(a.partner)}</td><td>${links(a.children)}</td><td>${a.hidden||'—'}</td></tr>`).join('')}</tbody></table></div></details>
- <details><summary>Свёрнутые ветви · ${hidden.length}</summary>${hidden.sort((a,b)=>b.hidden-a.hidden).map(a=>row(a.id)).join('')}</details>
- ${group('Как прочитана схема',sections()[0].slice(1))}${group('Архивные находки',sections()[1])}${group('География и время',sections()[2])}${group('Как найти старшие поколения',sections()[3],true)}${group('Запросы для поиска',sections()[4])}`
+ <details open><summary>Следующие поколения · направления поиска</summary>${db.findings.map(f=>finding(f)+relatives(f.who)).join('')}</details>
+ <details><summary>Все ${all().length} карточек и связи</summary><div class="tablewrap"><table><thead><tr><th>№</th><th>Человек</th><th>Пол</th><th>Уровень</th><th>Родители</th><th>Пара</th><th>Дети</th><th>До брака</th><th>Годы</th></tr></thead><tbody>${all().map(a=>`<tr><td>${num(a.id)}</td><td><button data-id="${a.id}">${fullname(a)}</button></td><td>${a.sex}</td><td>${a.level}</td><td>${links(a.parents)}</td><td>${links(a.partner)}</td><td>${links(a.children)}</td><td>${a.maiden||'—'}</td><td>${a.years||'—'}</td></tr>`).join('')}</tbody></table></div></details>
+ ${group('О семейном файле',sections()[0].slice(1))}${group('Архивные указатели',sections()[1])}${group('География',sections()[2])}${group('Как найти старшие поколения',sections()[3])}${group('Запросы для поиска',sections()[4])}
+ <details><summary>Прежнее исследование</summary><p>До добавления GED. Ранние версии имён, дат и родства частично устарели.</p><button class="linkbtn" data-do="earlier">Скачать первый отчёт ↓</button></details>`
 }
 function save(type){
  const a=document.createElement('a'),raw=type==='json'
- const body=raw?JSON.stringify({people:db.people,families:db.families,format:'В каждой семье первые два номера — родители, далее дети.'},null,2):db.report
+ const body=raw?JSON.stringify({people:db.people,families:db.families,source:db.genealogy,format:'В каждой семье первые два номера — родители, далее дети.'},null,2):type==='earlier'?db.earlier.report:db.report
  a.download='Родословная.'+(raw?'json':'md')
  a.href=URL.createObjectURL(new Blob([body],{type:raw?'application/json':'text/markdown;charset=utf-8'}))
  a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)
@@ -545,7 +585,7 @@ document.addEventListener('click',e=>{
  }
  switch(d.do){
   case 'focus':
-   root=focus;depth=Math.max(2,get(root).level)
+   root=focus;depth=Math.max(2,ancestry(root))
    mode=get(root).parents.length?'fan':'tree';panelOpen=false;side.hidden=true;go(0,true)
    if(mode==='tree')centerOn(root)
    break
@@ -569,7 +609,7 @@ document.addEventListener('click',e=>{
    if(s>imageBase*1.04)scan.aim((w/2-x)/s,(h/2-y)/s,s,undefined,undefined,0)
    break
   }
-  case 'report':case 'json':save(d.do);break
+  case 'earlier':case 'report':case 'json':save(d.do);break
  }
 })
 

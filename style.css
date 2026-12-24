@@ -136,3 +136,11 @@ button[aria-pressed=true]:not(.pin){color:white;background:#374e43}
 #paper:before{content:'';position:fixed;inset:0 0 auto;height:85px;z-index:1;pointer-events:none;background:linear-gradient(#faf9f4 30%,transparent)}
 @media(max-width:650px){#paper:before{height:58px}.years{top:56px}}
 @media(max-width:380px){.subnav button{padding-inline:5px}}
+.fact{margin:15px 0;overflow-wrap:anywhere}
+.fact small{letter-spacing:.1em;color:var(--stone)}
+#side .portrait h2{font-size:clamp(23px,2.1vw,30px);overflow-wrap:anywhere}
+#side #bio{overflow-wrap:anywhere}
+[data-line].related{stroke:#537c6c;stroke-width:3}
+.years{scrollbar-width:thin}
+#paper .timeline .linkbtn{white-space:normal;text-align:left}
+@media(max-width:650px){.years{scrollbar-width:none}.page>.linkbtn{white-space:normal}.portrait h2{max-width:76vw}#tools .pill button{padding-inline:6px}}
