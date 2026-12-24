@@ -1,0 +1,9 @@
+*
+!.gitignore
+!.nojekyll
+!index.html
+!style.css
+!app.js
+!vault.js
+!README.md
+!pack.mjs

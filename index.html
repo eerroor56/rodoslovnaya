@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="ru"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow,noarchive"><meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'">
+<title>Родословная · Семейный архив</title><link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css">
+<script defer src="vault.js"></script><script defer src="app.js"></script></head>
+<body>
+<section id="gate">
+<form id="login">
+<div id="art"></div><small>Семейный архив</small><h1>Родословная</h1>
+<div class="field"><input id="pass" type="password" aria-label="Семейный пароль" placeholder="Семейный пароль" autocomplete="off" required><button type="button" id="eye" title="Показать пароль"></button></div>
+<button class="dark" id="enter">Открыть древо <span>→</span></button>
+<div id="error" role="status">Данные расшифровываются на вашем устройстве.</div>
+<noscript>Для просмотра включите JavaScript.</noscript>
+</form>
+</section>
+<div id="app" hidden>
+<header><button id="brand" class="pill" title="К началу"></button><div class="grow"></div>
+<button id="search" class="pill" title="Поиск"></button>
+<button id="lock" class="pill square" title="Закрыть архив"></button></header>
+<main id="stage"></main><article id="paper" hidden></article>
+<footer><nav class="pill" id="nav"></nav><div class="grow"></div><div id="tools"></div></footer>
+<aside id="side" hidden></aside>
+<dialog id="finder"><div class="find"><input type="search" id="query" placeholder="Имя, фамилия или отчество" aria-label="Поиск по древу"><button class="dismiss" data-do="close">×</button></div><div id="results"></div></dialog>
+<dialog id="viewer"><div id="imagepane"></div><div class="viewerbar pill"><button data-do="less">−</button><button data-do="reset">Вписать</button><button data-do="more">+</button><button data-do="next">Следующий →</button><button data-do="close">Закрыть</button></div></dialog>
+</div></body></html>
