@@ -174,6 +174,42 @@ async function localKey(master){
  if(!salt){salt=b64(crypto.getRandomValues(new Uint8Array(16)));localStorage.setItem(id,salt)}
  return crypto.subtle.deriveKey({name:'PBKDF2',hash:'SHA-256',salt:un64(salt),iterations:650000},master,{name:'AES-GCM',length:256},false,['decrypt','encrypt'])
 }
+async function decodeNote(saved,id,key){
+ const [iv,data]=JSON.parse(saved)
+ return new TextDecoder().decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:un64(iv),additionalData:encode(id)},key,un64(data)))
+}
+async function encodeNote(value,id,key){
+ const iv=crypto.getRandomValues(new Uint8Array(12))
+ const data=await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:encode(id)},key,encode(value))
+ return JSON.stringify([b64(iv),b64(data)])
+}
+function restoreNote(i,id,saved,key,field,status){
+ status.textContent='Если заметка создана до смены пароля, введите прежний пароль для её переноса на этом устройстве.'
+ const form=document.createElement('form')
+ form.innerHTML='<input type="password" placeholder="Прежний пароль" aria-label="Прежний пароль заметки" autocomplete="off" required><button class="linkbtn" type="submit">Перенести заметку</button>'
+ const input=form.querySelector('input'),submit=form.querySelector('button')
+ form.onsubmit=async e=>{
+  e.preventDefault()
+  if(submit.disabled)return
+  submit.disabled=true
+  status.textContent='Открываем запись…'
+  try{
+   const master=crypto.subtle.importKey('raw',encode(input.value.trim()),'PBKDF2',false,['deriveKey'])
+   input.value=''
+   const value=await decodeNote(saved,id,await localKey(await master))
+   const updated=await encodeNote(value,id,key)
+   if(!field.isConnected)return
+   if(localStorage.getItem(id)!==saved){status.textContent='Запись изменилась. Откройте вкладку заново.';return}
+   localStorage.setItem(id,updated)
+   form.remove()
+   await openNote(i)
+  }catch{
+   status.textContent='Перенести не удалось. Проверьте прежний пароль. Исходная запись сохранена.'
+   submit.disabled=false
+  }
+ }
+ status.after(form)
+}
 async function openNote(i){
  const field=el('memo'),status=el('status'),id=location.pathname+'#memo-'+i
  try{
@@ -182,17 +218,18 @@ async function openNote(i){
   await writing
   const saved=localStorage.getItem(id)
   if(saved){
-   const [iv,data]=JSON.parse(saved)
-   field.value=new TextDecoder().decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:un64(iv),additionalData:encode(id)},key,un64(data)))
+   try{field.value=await decodeNote(saved,id,key)}
+   catch(err){
+    if(err.name!=='OperationError')throw err
+    return restoreNote(i,id,saved,key,field,status)
+   }
   }
   field.disabled=false;status.textContent='Автосохранение включено'
   field.oninput=()=>{
    const value=field.value
    status.textContent='Сохранение…'
    writing=writing.then(async()=>{
-    const iv=crypto.getRandomValues(new Uint8Array(12))
-    const data=await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:encode(id)},key,encode(value))
-    localStorage.setItem(id,JSON.stringify([b64(iv),b64(data)]))
+    localStorage.setItem(id,await encodeNote(value,id,key))
     if(field.value===value)status.textContent='Сохранено на устройстве'
    }).catch(()=>{status.textContent='Не удалось сохранить запись'})
   }

@@ -3,7 +3,7 @@ import {randomBytes, pbkdf2Sync, createCipheriv} from "node:crypto"
 const path='.private/password.txt'
 if(!existsSync(path)) write(path, randomBytes(18).toString('base64url'),{flag:'wx',mode:0o600})
 const secret=read(path,'utf8').trim()
-if(secret.length<20)throw Error('Use a long, random passphrase')
+if(secret.length<14)throw Error('Use a passphrase of at least 14 characters')
 const salt=randomBytes(16), iv=randomBytes(12), rounds=650000
 const data=read('.private/data.json')
 JSON.parse(data)
