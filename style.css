@@ -167,3 +167,24 @@ header #branches{padding:4px;gap:2px}
 #atlas.distant .pin:not(:last-child):not(:focus):not(:hover){font-size:0;padding:0;width:17px;height:20px;box-shadow:none;background:none;margin-top:8px}
 #atlas.distant .pin:not(:last-child):not(:focus):not(:hover):after{top:0;margin:0}
 #atlas.distant .pin:hover,#atlas.distant .pin:focus{z-index:2}
+
+#page1 .docSides{display:inline-flex;max-width:100%;border-radius:26px;padding:4px;background:#eeeee7;gap:3px}
+.docSides button{border-radius:22px;gap:9px;padding:10px 18px;font-size:15px}
+.docSides span{font-size:12px;opacity:.72;font-variant-numeric:tabular-nums}
+#docKinds{margin:18px 0 15px}
+#docKinds button{font-size:13px;padding:7px 12px}
+#docResults .gallery{margin-top:20px}
+.docLinks h2{margin:30px 0 15px}
+.docLinks section h3{margin:6px 0}
+.docLinks section a{display:inline-block;margin-top:8px}
+@media(max-width:650px){
+ #page1 .docSides{display:flex;padding:3px;border-radius:20px;gap:1px}
+ .docSides button{padding:7px 2px;white-space:normal;flex:1 1 auto;flex-direction:column;gap:1px;border-radius:17px;font-size:clamp(11px,3.2vw,14px)}
+ .docSides span{font-size:11px}
+ #docKinds button{padding:6px 9px;font-size:12px}
+ #docResults .gallery small{line-height:1.55;letter-spacing:.08em}
+}
+@media(max-width:650px){
+ header:has(#branches[hidden]) #brand{display:inline-flex}
+ header:has(#branches[hidden]) #search{margin-left:auto}
+}

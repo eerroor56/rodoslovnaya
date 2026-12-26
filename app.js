@@ -127,6 +127,7 @@ function hideProfile(){
 }
 function go(i,redraw=false){
  if(tab)pageScroll[tab]=paper.scrollTop
+ el('branches').hidden=i===1||!el('branches').childElementCount
  tab=i;stage.hidden=i!==0;el('tools').hidden=!!i;paper.hidden=!i;el('near').hidden=true
  el('nav').innerHTML=names.map((n,j)=>`<button data-tab="${j}" class="${i===j?'selected':''}">${n}</button>`).join('')
  if(!i){
@@ -147,6 +148,11 @@ function go(i,redraw=false){
   if(i===3)initAtlas()
  }
  page.hidden=false
+ if(i===1&&docRoot!==root){
+  docRoot=root
+  selectCollection(library.branches.find(b=>b.root===root)?.root||0)
+  pageScroll[1]=0
+ }
  if(i===3&&atlas.width!==atlas.el.clientWidth)flyPlace(placeId,0)
  paper.scrollTop=pageScroll[i]||0;appear(page)
 }
@@ -566,13 +572,77 @@ const records=items=>items.map(([t,d,u])=>`<section><h3>${t}</h3><p>${d.replace(
 const sections=()=>Object.values(db.research)
 function thumb(d){return `<img loading="lazy" decoding="async" src="${d.thumb||db.images[d.index]}" alt="">`}
 function docRow(d){return `<button class="item document" data-pic="${d.index}">${thumb(d)}<div>${d.title}<div class="sub">${d.trust}</div></div><span>↗</span></button>`}
+// The two trees meet at their roots and their children. Do not follow
+// those links when assigning collateral relatives to a document collection.
+function documentLibrary(){
+ const roots=new Set(db.branches.map(b=>b.root))
+ const bridge=new Set([...roots].flatMap(id=>[id,...get(id).children]))
+ const branches=db.branches.map(b=>{
+  const members=new Set(get(b.root).parents)
+  for(const id of members){
+   const a=get(id)
+   for(const next of [...a.parents,...a.partner,...a.children]){
+    if(!bridge.has(next))members.add(next)
+   }
+  }
+  return {...b,members}
+ })
+ function collection(entry){
+  // A spouse at the edge of a diagram does not change its subject.
+  const sides=branches.filter(b=>entry.who.some(id=>b.members.has(id)))
+  if(sides.length)return sides.map(b=>b.root)
+  return entry.who.filter(id=>roots.has(id))
+ }
+ const items=[
+  ...db.docs.map(d=>({d,kind:d.kind,image:true,sides:collection(d)})),
+  ...db.findings.filter(d=>d.url).map(d=>({
+   d,kind:/^https:\/\/ya\.ru\/archive\/catalog\//.test(d.url)?'Архивные листы':'Другие источники',
+   image:false,sides:collection(d)
+  }))
+ ]
+ return {items,branches}
+}
+let library,docRoot,docSide=0
 function docs(){
- const kinds=['Все',...new Set(db.docs.map(d=>d.kind))]
- return `<small>Семейный архив · ${db.docs.length} изображений</small><h1>Документы</h1>
- <p>Откройте лист, чтобы сверить запись с расшифровкой. Данные семьи указаны в карточках. Подписи к сканам отражают чтение документов.</p>
- <div class="chips">${kinds.map((k,j)=>`<button data-kind="${j}" aria-pressed="${!j}">${k}</button>`).join('')}</div>
- <div class="gallery">${db.docs.map(d=>`<button data-pic="${d.index}" data-group="${kinds.indexOf(d.kind)}">${thumb(d)}<small>${d.kind} · ${num(d.index+1)}</small><h3>${d.title}</h3><span class="muted">${d.trust}</span></button>`).join('')}</div>
- <small>Найдено в открытых источниках</small>${records(sections()[1])}`
+ library=documentLibrary()
+ const options=[{label:'Все ветви',root:0},...library.branches]
+ return `<small>Семейный архив</small><h1>Документы</h1>
+ <div class="docSides" role="group" aria-label="Документы по ветвям">${options.map(b=>{
+  const count=library.items.filter(item=>!b.root||item.sides.includes(b.root)).length
+  return `<button data-collection="${b.root}">${b.label}<span>${count}</span></button>`
+ }).join('')}</div>
+ <div class="chips" id="docKinds" role="group" aria-label="Тип материала"></div>
+ <div id="docResults"></div>`
+}
+function selectCollection(id){
+ docSide=id
+ const items=library.items.filter(item=>!id||item.sides.includes(id))
+ for(const b of paper.querySelectorAll('[data-collection]'))b.setAttribute('aria-pressed',String(+b.dataset.collection===id))
+ const kinds=['',...new Set(items.map(item=>item.kind))]
+ el('docKinds').innerHTML=kinds.map(k=>`<button data-kind="${k}">${k||'Все типы'}</button>`).join('')
+ filterDocuments('')
+}
+function filterDocuments(kind){
+ for(const b of el('docKinds').children)b.setAttribute('aria-pressed',String(b.dataset.kind===kind))
+ const matches=library.items.filter(item=>(!docSide||item.sides.includes(docSide))&&(!kind||item.kind===kind))
+ const images=matches.filter(item=>item.image)
+ const links=matches.filter(item=>!item.image)
+ const caption=item=>docSide?'':library.branches.filter(b=>item.sides.includes(b.root)).map(b=>b.label).join(' · ')
+ const gallery=images.length?`<div class="gallery">${images.map(item=>{
+  const d=item.d
+  return `<button data-pic="${d.index}">${thumb(d)}<small>${[caption(item),d.kind,num(d.index+1)].filter(Boolean).join(' · ')}</small><h3>${d.title}</h3><span class="muted">${d.trust}</span></button>`
+ }).join('')}</div>`:''
+ const groups=['Архивные листы','Другие источники'].map(k=>{
+  const rows=links.filter(item=>item.kind===k)
+  if(!rows.length)return ''
+  return `<div class="docLinks"><h2>${k}</h2>${rows.map(item=>{
+   const d=item.d
+   return `<section><small>${[caption(item),d.trust].filter(Boolean).join(' · ')}</small><h3>${d.title}</h3><p>${d.body}</p>${source(d.url,k==='Архивные листы'?'Открыть в архиве ↗':'Открыть источник ↗')}</section>`
+  }).join('')}</div>`
+ }).join('')
+ const result=el('docResults')
+ result.innerHTML=`<div class="muted" role="status">${[images.length?'Изображений · '+images.length:'',links.length?'Материалов по ссылкам · '+links.length:''].filter(Boolean).join('　')||'Материалов пока нет'}</div>${gallery}${groups}`
+ appear(result)
 }
 const pane=el('imagepane')
 const scan=new Camera(pane,p=>{
@@ -695,11 +765,8 @@ document.addEventListener('click',e=>{
  if(d.panel!=null)return profile(focus,+d.panel,false)
  if(d.mode){mode=d.mode;side.hidden=true;panelOpen=false;go(0,true);return}
  if(d.place!=null)return flyPlace(+d.place)
- if(d.kind!=null){
-  paper.querySelectorAll('[data-kind]').forEach(v=>v.setAttribute('aria-pressed',v===b))
-  paper.querySelectorAll('[data-group]').forEach(v=>v.hidden=+d.kind!==0&&v.dataset.group!==d.kind)
-  return appear($('.gallery'))
- }
+ if(d.collection!=null)return selectCollection(+d.collection)
+ if(d.kind!=null)return filterDocuments(d.kind)
  if(d.year){
   paper.querySelectorAll('[data-year]').forEach(v=>v.setAttribute('aria-pressed',v===b))
   const y=$(`[data-date="${d.year}"]`).getBoundingClientRect().top
