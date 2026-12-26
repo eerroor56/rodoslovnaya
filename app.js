@@ -157,10 +157,25 @@ function avatar(a){return `<span class="avatar ${a.id===37?'center':a.sex==='Ж'
 function label(a){return !a.first?a.name+' · '+num(a.id):a.name}
 function row(i){
  const a=get(i)
- return `<button data-id="${i}" class="item">${avatar(a)}<div>${fullname(a)}<div class="sub">${[a.maiden?'до брака '+a.maiden:'',a.years,'Уровень '+a.level,'№ '+num(i)].filter(Boolean).join(' · ')}</div></div><span>›</span></button>`
+ return `<button data-id="${i}" class="item">${avatar(a)}<div>${fullname(a)}<div class="sub">${[a.maiden?'до брака '+a.maiden:'',a.familyAlias?'по воспоминаниям · '+a.familyAlias+'?':'',a.years,'Уровень '+a.level,'№ '+num(i)].filter(Boolean).join(' · ')}</div></div><span>›</span></button>`
 }
 function siblings(a){
  return [...new Set(a.parents.flatMap(k=>get(k).children))].filter(k=>k!==a.id)
+}
+function siblingGroups(a){
+ const groups=new Map()
+ for(const id of siblings(a)){
+  const b=get(id),common=a.parents.filter(i=>b.parents.includes(i))
+  let title='Братья и сёстры'
+  if(a.parents.length===2&&b.parents.length===2&&common.length===1){
+   const sex=get(common[0]).sex
+   const which=sex==='Ж'?'по матери':sex==='М'?'по отцу':'по одному родителю'
+   title='Братья и сёстры '+which
+  }
+  if(!groups.has(title))groups.set(title,[])
+  groups.get(title).push(id)
+ }
+ return [...groups]
 }
 function ancestry(i){
  const parents=get(i).parents
@@ -199,7 +214,7 @@ function profile(i,which=0,fly=true){
  closing?.cancel();closing=null
  const changed=focus!==i||side.hidden||fly
  focus=i;panelTab=which;panelOpen=true
- const a=get(i),sib=siblings(a)
+ const a=get(i),sib=siblingGroups(a)
  const group=(t,v)=>v.length?`<section><small>${t}</small>${v.map(row).join('')}</section>`:''
  const files=db.docs.filter(d=>d.who.includes(i))
  const facts=db.findings.filter(d=>d.who.includes(i))
@@ -211,7 +226,7 @@ function profile(i,which=0,fly=true){
  ${files.filter(d=>d.index>1).slice(0,2).map(docRow).join('')}`
  const proof=`${evidence(a)}${a.src?`<p class="muted">На снимке · ${a.originalName}${a.originalHidden?' · ещё '+a.originalHidden:''}${a.ribbon?' · с лентой':''}</p>`:''}
  ${files.map(docRow).join('')}${facts.map(finding).join('')}`
- const family=group('Родители',a.parents)+a.unions.map(u=>group(u.date?'Брак · '+u.date:'Пара',[u.partner])+group('Дети этой пары',u.children)).join('')+group('Братья и сёстры',sib)||'<p class="note">В семейном файле нет связанных записей.</p>'
+ const family=group('Родители',a.parents)+a.unions.map(u=>group(u.date?'Брак · '+u.date:'Пара',[u.partner])+group('Дети этой пары',u.children)).join('')+sib.map(([title,ids])=>group(title,ids)).join('')||'<p class="note">В семейном файле нет связанных записей.</p>'
  const journal=`<p class="muted">Записи шифруются и хранятся только в этом браузере. При очистке данных сайта они исчезнут.</p><textarea id="memo" rows="7" maxlength="12000" autocomplete="off" spellcheck="false" aria-label="Личная заметка" disabled></textarea><p class="muted" id="status" role="status">Открываем запись…</p>`
  side.innerHTML=`<div class="bar"><small>Уровень ${a.level} · № ${num(i)} · ${a.sex}</small><div class="grow"></div><button class="dismiss" data-do="hide" aria-label="Закрыть карточку">×</button></div>
  <div class="portrait">${avatar(a)}<h2>${fullname(a)}</h2></div>
@@ -304,7 +319,7 @@ function find(){
 const norm=v=>v.toLowerCase().replaceAll('ё','е').replaceAll('ь','')
 function filter(){
  const q=norm(el('query').value.trim()).split(/\s+/)
- const rows=all().filter(a=>q.every(t=>norm([fullname(a),a.originalName,a.maiden,a.birth,a.death,a.years,num(a.id)].join(' ')).includes(t)))
+ const rows=all().filter(a=>q.every(t=>norm([fullname(a),a.originalName,a.maiden,a.familyAlias,a.birth,a.death,a.years,num(a.id)].join(' ')).includes(t)))
  el('results').innerHTML=rows.map(a=>row(a.id)).join('')||'<p class="note">Совпадений нет. Попробуйте часть фамилии.</p>'
 }
 el('query').oninput=filter;el('search').onclick=find
@@ -397,9 +412,9 @@ function draw(){
  }
  const isFan=mode==='fan'
  const a=get(root)
- const sib=siblings(a)
+ const sib=siblingGroups(a)
  el('near').innerHTML='<button data-id="'+root+'" class="nearTitle">'+avatar(a)+'<h3>'+label(a)+'</h3> ›</button>'+
-   [['Родители',a.parents],['Пара',a.partner],['Дети',a.children],['Братья и сёстры',sib]].map(([title,ids])=>ids.length?'<div><small>'+title+'</small>'+relatives(ids)+'</div>':'').join('')
+   [['Родители',a.parents],['Пара',a.partner],['Дети',a.children],...sib].map(([title,ids])=>ids.length?'<div><small>'+title+'</small>'+relatives(ids)+'</div>':'').join('')
  el('near').scrollTop=0
  el('tools').innerHTML=`<div class="pill"><button class="${isFan?'selected':''}" data-mode="fan">Веер</button><button class="${!isFan?'selected':''}" data-mode="tree">Все · ${all().length}</button></div>
  ${isFan?'<div class="pill"><select aria-label="Глубина веера" id="depth">'+[2,3,4,5,6,7].filter(n=>n<=Math.max(2,ancestry(root))).map(n=>'<option value="'+n+'" '+(n===depth?'selected':'')+'>'+n+' покол.'+'</option>').join('')+'</select></div>':''}
