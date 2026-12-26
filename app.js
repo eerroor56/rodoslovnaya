@@ -110,12 +110,14 @@ function vital(a,field){
 }
 function familyRecord(a){
  const notes=[...new Set(a.versions.flatMap(v=>v.notes))]
+ const archiveFacts=a.archiveNote?`<section><small>По метрической книге</small><p>${a.archiveNote}</p></section>`:''
+ if(!a.versions.length)return archiveFacts
  return `<section><small>Семейный GED</small>
- ${a.maiden?`<div class="fact"><small>До брака</small>${a.maiden}</div>`:''}
+ ${a.maiden&&!a.archivalMaiden?`<div class="fact"><small>До брака</small>${a.maiden}</div>`:''}
  ${vital(a,'birth')}${vital(a,'death')}
- ${a.unions.filter(u=>u.date).map(u=>`<div class="fact"><small>Брак · ${u.date}</small>${fullname(get(u.partner))}</div>`).join('')}
+ ${a.unions.filter(u=>u.date&&!u.archival).map(u=>`<div class="fact"><small>Брак · ${u.date}</small>${fullname(get(u.partner))}</div>`).join('')}
  ${notes.length?`<div class="note">${notes.join('<br>')}</div>`:''}
- ${a.versions.length>1?'<p class="muted">Две записи сведены в одну карточку. Исходные варианты доступны на вкладке «Источники».</p>':''}</section>`
+ ${a.versions.length>1?'<p class="muted">Две записи сведены в одну карточку. Исходные варианты доступны на вкладке «Источники».</p>':''}</section>${archiveFacts}`
 }
 function evidence(a){
  return a.versions.map(v=>`<section><small>Genotek · запись ${v.record}</small><p>${v.names.map(n=>n.replaceAll('/','')).join('<br>')||'Без имени'}</p>
@@ -543,18 +545,18 @@ function flyPlace(i,ms=730){
 function story(){
  const group=(title,rows,open=false)=>`<details ${open?'open':''}><summary>${title}</summary>${records(rows)}</details>`
  const links=ids=>ids.map(i=>`<button data-id="${i}">${label(get(i))} · ${num(i)}</button>`).join('')||'—'
- return `<small>Genotek · ${all().length} карточек</small><h1>История семьи</h1>
+ return `<small>Семейный архив · Карточек в древе — ${all().length}</small><h1>История семьи</h1>
  <p>${sections()[0][0][1]}</p>
  <div class="bar" style="flex-wrap:wrap"><button data-do="report" class="linkbtn">Скачать отчёт ↓</button><button data-do="json" class="linkbtn">Данные JSON ↓</button></div>
  <p class="muted" style="font-size:13px">Скачанные файлы содержат имена и связи в открытом виде. Храните их отдельно от публичного сайта.</p>
- <details open><summary>Следующие поколения · направления поиска</summary>${db.findings.map(f=>finding(f)+relatives(f.who)).join('')}</details>
- <details><summary>Все ${all().length} карточек и связи</summary><div class="tablewrap"><table><thead><tr><th>№</th><th>Человек</th><th>Пол</th><th>Уровень</th><th>Родители</th><th>Пара</th><th>Дети</th><th>До брака</th><th>Годы</th></tr></thead><tbody>${all().map(a=>`<tr><td>${num(a.id)}</td><td><button data-id="${a.id}">${fullname(a)}</button></td><td>${a.sex}</td><td>${a.level}</td><td>${links(a.parents)}</td><td>${links(a.partner)}</td><td>${links(a.children)}</td><td>${a.maiden||'—'}</td><td>${a.years||'—'}</td></tr>`).join('')}</tbody></table></div></details>
+ <details open><summary>Архивные находки и направления поиска</summary>${db.findings.map(f=>finding(f)+relatives(f.who)).join('')}</details>
+ <details><summary>Все карточки и связи · ${all().length}</summary><div class="tablewrap"><table><thead><tr><th>№</th><th>Человек</th><th>Пол</th><th>Уровень</th><th>Родители</th><th>Пара</th><th>Дети</th><th>До брака</th><th>Годы</th></tr></thead><tbody>${all().map(a=>`<tr><td>${num(a.id)}</td><td><button data-id="${a.id}">${fullname(a)}</button></td><td>${a.sex}</td><td>${a.level}</td><td>${links(a.parents)}</td><td>${links(a.partner)}</td><td>${links(a.children)}</td><td>${a.maiden||'—'}</td><td>${a.years||'—'}</td></tr>`).join('')}</tbody></table></div></details>
  ${group('О семейном файле',sections()[0].slice(1))}${group('Архивные указатели',sections()[1])}${group('География',sections()[2])}${group('Как найти старшие поколения',sections()[3])}${group('Запросы для поиска',sections()[4])}
  <details><summary>Прежнее исследование</summary><p>До добавления GED. Ранние версии имён, дат и родства частично устарели.</p><button class="linkbtn" data-do="earlier">Скачать первый отчёт ↓</button></details>`
 }
 function save(type){
  const a=document.createElement('a'),raw=type==='json'
- const body=raw?JSON.stringify({people:db.people,families:db.families,source:db.genealogy,format:'В каждой семье первые два номера — родители, далее дети.'},null,2):type==='earlier'?db.earlier.report:db.report
+ const body=raw?JSON.stringify({people:db.people,families:db.families,source:db.genealogy,findings:db.findings,format:'В каждой семье первые два номера — родители, далее дети.'},null,2):type==='earlier'?db.earlier.report:db.report
  a.download='Родословная.'+(raw?'json':'md')
  a.href=URL.createObjectURL(new Blob([body],{type:raw?'application/json':'text/markdown;charset=utf-8'}))
  a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)
