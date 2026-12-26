@@ -28,29 +28,91 @@ function un64(s){
 }
 let db,people,root,focus,tab=0,mode='fan',depth=4
 const stage=el('stage'),paper=el('paper'),side=el('side'),finder=el('finder'),viewer=el('viewer')
-el('login').onsubmit=async e=>{
- e.preventDefault()
- const msg=el('error'),pwd=el('pass')
- el('enter').disabled=true;msg.className='';msg.textContent='Открываем архив…'
+// Store a non-extractable CryptoKey only after an explicit opt-in and successful authentication.
+const keySlot=location.pathname.replace(/index[.]html$/,'')
+function deviceKey(action,key){
+ return new Promise((resolve,reject)=>{
+  const req=indexedDB.open('family-archive-access',1)
+  req.onupgradeneeded=()=>req.result.createObjectStore('access')
+  req.onerror=()=>reject(req.error)
+  req.onblocked=()=>reject(Error('blocked'))
+  req.onsuccess=()=>{
+   const conn=req.result
+   try{
+    const tx=conn.transaction('access',action==='get'?'readonly':'readwrite')
+    const store=tx.objectStore('access')
+    const op=action==='put'?store.put(key,keySlot):action==='delete'?store.delete(keySlot):store.get(keySlot)
+    tx.oncomplete=()=>resolve(op.result)
+    tx.onabort=()=>reject(tx.error)
+   }catch(err){reject(err)}finally{conn.close()}
+  }
+ })
+}
+const remember=el('remember')
+remember.onchange=()=>{el('rememberInfo').hidden=!remember.checked}
+function notice(text){
+ const n=el('notice')
+ n.textContent=text;n.hidden=false
+ setTimeout(()=>n.hidden=true,7000)
+}
+let opening=false
+async function unlock(saved){
+ if(opening||db)return
+ opening=true
+ const msg=el('error'),pwd=el('pass'),optIn=remember.checked
+ el('enter').disabled=remember.disabled=pwd.disabled=true
+ msg.className='';msg.textContent='Открываем архив…'
  try{
   if(!globalThis.crypto?.subtle||typeof archive==='undefined')throw Error('load')
   const [iterations,salt,iv,data]=archive
-  const master=await crypto.subtle.importKey('raw',new TextEncoder().encode(pwd.value.trim()),'PBKDF2',false,['deriveKey'])
+  const master=saved||await crypto.subtle.importKey('raw',encode(pwd.value.trim()),'PBKDF2',false,['deriveKey'])
   const key=await crypto.subtle.deriveKey({name:'PBKDF2',hash:'SHA-256',salt:un64(salt),iterations},master,{name:'AES-GCM',length:256},false,['decrypt'])
   const buffer=await crypto.subtle.decrypt({name:'AES-GCM',iv:un64(iv)},key,un64(data))
-  db=JSON.parse(new TextDecoder().decode(buffer))
+  const parsed=JSON.parse(new TextDecoder().decode(buffer))
+  if(!saved&&optIn){
+   try{await deviceKey('put',master)}catch{notice('Браузер не смог запомнить вход. Архив открыт до закрытия страницы.')}
+  }
+  db=parsed
   notesKey=localKey(master).catch(()=>null)
  }catch(err){
-  msg.className='bad';msg.textContent=err.message==='load'?'Проверьте загрузку файлов и защищённое соединение.':'Архив не открылся. Проверьте пароль.';pwd.select();el('enter').disabled=false;return
+  if(saved&&err.name==='OperationError')await deviceKey('delete').catch(()=>{})
+  msg.className='bad'
+  msg.textContent=err.message==='load'?'Проверьте загрузку файлов и защищённое соединение.':saved?'Сохранённый вход недоступен. Введите пароль ещё раз.':'Архив не открылся. Проверьте пароль.'
+  el('enter').disabled=remember.disabled=pwd.disabled=false
+  pwd.select();opening=false;return
  }
  pwd.value='';el('gate').remove();el('app').hidden=false
- people=[null,...db.people];root=focus=37;lastSize=[innerWidth,innerHeight];go(0)
+ people=[null,...db.people];root=focus=37;lastSize=[innerWidth,innerHeight]
+ const group=el('branches')
+ for(const item of db.branches||[]){
+  const button=document.createElement('button')
+  button.textContent=item.label;button.dataset.branch=item.root
+  button.title='Предки · '+fullname(get(item.root))
+  group.append(button)
+ }
+ group.hidden=!group.childElementCount
+ go(0)
 }
-el('brand').innerHTML=icon('tree',24)+' Родословная'
+el('login').onsubmit=e=>{e.preventDefault();unlock()}
+el('brand').innerHTML=icon('tree',24)+'<span>Родословная</span>'
 el('search').innerHTML=icon('search')+'<span>Поиск</span><kbd>Ctrl K</kbd>'
 el('lock').innerHTML=icon('lock')
-el('lock').onclick=()=>location.reload()
-el('brand').onclick=()=>{mode='fan';root=focus=37;depth=4;panelOpen=false;side.hidden=true;go(0,true)}
+el('lock').onclick=async()=>{
+ el('lock').disabled=true
+ const forgotten=deviceKey('delete').then(()=>true,()=>false)
+ await writing
+ if(!await forgotten){
+  location.replace(location.pathname+'?locked=1')
+  return
+ }
+ location.replace(location.pathname)
+}
+function showBranch(id){
+ closing?.cancel();closing=null
+ root=focus=id;depth=Math.max(2,ancestry(id))
+ panelOpen=false;side.hidden=true;mode='fan';go(0,true)
+}
+el('brand').onclick=()=>showBranch(37)
 const names=['Древо','Документы','Хроника','Места','История']
 const tabs=['История','Семья','Источники','Заметки']
 const appear=node=>{if(!reduced.matches)node.animate([{opacity:0,transform:'translateY(7px)'},{opacity:1,transform:'none'}],{duration:280,easing:'ease-out'})}
@@ -328,6 +390,11 @@ function tree(){
  return out
 }
 function draw(){
+ for(const button of el('branches').children){
+  const current=Number(button.dataset.branch)===root
+  button.classList.toggle('selected',current)
+  button.setAttribute('aria-pressed',String(current))
+ }
  const isFan=mode==='fan'
  const a=get(root)
  const sib=siblings(a)
@@ -553,7 +620,7 @@ function places(){
  <path d="${borders}" fill="none" stroke="#899980" stroke-width="1.6" vector-effect="non-scaling-stroke"/>
  <path d="${water}" fill="none" stroke="#a0c6d8" stroke-width="1.6" vector-effect="non-scaling-stroke"/>
  ${db.regions.map(([x,y,name])=>svgText(x,y,name,24,'sans','opacity=".57"')).join('')}</svg>
- ${db.places.map((a,i)=>`<button class="pin" data-place="${i}">${a.title}</button>`).join('')}</div>
+ ${db.places.map((a,i)=>`<button class="pin" title="${a.title}" aria-label="${a.title}" data-place="${i}">${a.title}</button>`).join('')}</div>
  <div class="pill mapzoom"><button data-do="out">−</button><button data-place="-1" aria-label="Обзор карты">${icon('fit')}</button><button data-do="in">+</button></div></div>
  <div id="location"></div><p class="muted">Условные точки населённых пунктов · границы и реки ${source('https://www.naturalearthdata.com/','Natural Earth')}. Внешние карты открываются отдельно.</p>${records(sections()[2])}`
 }
@@ -561,6 +628,7 @@ function initAtlas(){
  const box=el('atlas'),pins=[...box.querySelectorAll('.pin')]
  atlas=new Camera(box,p=>{
   box.firstChild.style.transform=transform(p)
+  box.classList.toggle('distant',p.s<.32)
   pins.forEach((b,j)=>{
    const a=db.places[j]
    b.style.transform=`translate3d(${p.x+a.x*p.s}px,${p.y+a.y*p.s}px,0) translate(-50%,-100%)`
@@ -571,9 +639,11 @@ function initAtlas(){
 function flyPlace(i,ms=730){
  const a=db.places[i],w=atlas.el.clientWidth,h=atlas.el.clientHeight
  placeId=i;atlas.width=w
- const s=Math.min((w-94)/873,h/320)
+ const xs=db.places.map(p=>p.x),ys=db.places.map(p=>p.y)
+ const left=Math.min(...xs),right=Math.max(...xs),top=Math.min(...ys),bottom=Math.max(...ys)
+ const s=Math.max(.02,Math.min((w-100)/Math.max(1,right-left),(h-104)/Math.max(1,bottom-top)))
  atlas.min=s*.78;atlas.max=4
- atlas.aim(a?.x??756,a?.y??316,a?Math.max(s*2.7,1.08):s,w/2,h*.54,ms)
+ atlas.aim(a?.x??(left+right)/2,a?.y??(top+bottom)/2,a?Math.max(1.08,w/410):s,w/2,h*.54,ms)
  paper.querySelectorAll('[data-place]').forEach(b=>b.setAttribute('aria-pressed',+b.dataset.place===i))
  const loc=el('location')
  loc.innerHTML=a?`<small>${a.trust}</small><h2>${a.title}</h2><p>${a.body}</p>${relatives(a.who)} ${source(a.url)}<p class="muted">${a.point||''}</p>`:'<h3>От семейного рассказа к документам</h3><p>Выберите точку на карте. Место рождения, место призыва и район поиска отмечены отдельно.</p>'
@@ -603,6 +673,7 @@ document.addEventListener('click',e=>{
  const b=e.target.closest('button,g[data-id]')
  if(!b){if(stage.contains(e.target))hideProfile();return}
  const d=b.dataset
+ if(d.branch)return showBranch(+d.branch)
  if(d.tab!=null)return go(+d.tab)
  if(d.pic!=null)return showImg(+d.pic)
  if(d.id){viewer.close();return profile(+d.id)}
@@ -652,3 +723,12 @@ document.addEventListener('click',e=>{
  }
 })
 
+
+if(new URLSearchParams(location.search).has('locked')){
+ el('error').textContent='Автовход остановлен. Удалить ключ не удалось. На общем устройстве очистите данные этого сайта.'
+}else{
+ deviceKey('get').then(key=>{if(key&&!db&&!opening&&!el('pass').value)unlock(key)}).catch(()=>{
+  remember.disabled=true
+  el('error').textContent='Запоминание входа в этом браузере недоступно. Можно войти по паролю.'
+ })
+}

@@ -11,15 +11,19 @@
 <form id="login">
 <div id="art"></div><small>Семейный архив</small><h1>Родословная</h1>
 <div class="field"><input id="pass" type="password" aria-label="Семейный пароль" placeholder="Семейный пароль" autocomplete="off" required><button type="button" id="eye" title="Показать пароль"></button></div>
+<label class="remember"><input id="remember" type="checkbox" aria-describedby="rememberInfo">Запомнить вход на этом устройстве</label>
+<p id="rememberInfo" hidden>Любой, кто пользуется этим профилем браузера, сможет открыть архив. Для удаления доступа нажмите на замок.</p>
 <button class="dark" id="enter">Открыть древо <span>→</span></button>
 <div id="error" role="status">Данные расшифровываются на вашем устройстве.</div>
 <noscript>Для просмотра включите JavaScript.</noscript>
 </form>
 </section>
 <div id="app" hidden>
-<header><button id="brand" class="pill" title="К началу"></button><div class="grow"></div>
+<header><button id="brand" class="pill" title="К началу" aria-label="К началу"></button><div class="grow"></div>
+<div class="pill" id="branches" role="group" aria-label="Ветви семьи" hidden></div><div class="grow"></div>
 <button id="search" class="pill" title="Поиск"></button>
-<button id="lock" class="pill square" title="Закрыть архив"></button></header>
+<button id="lock" class="pill square" title="Закрыть архив и забыть вход" aria-label="Закрыть архив и забыть вход"></button></header>
+<div id="notice" role="status" hidden></div>
 <main id="stage"></main><div id="near" hidden></div><article id="paper" hidden></article>
 <footer><nav class="pill" id="nav"></nav><div class="grow"></div><div id="tools"></div></footer>
 <aside id="side" hidden></aside>

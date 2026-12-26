@@ -144,3 +144,26 @@ button[aria-pressed=true]:not(.pin){color:white;background:#374e43}
 .years{scrollbar-width:thin}
 #paper .timeline .linkbtn{white-space:normal;text-align:left}
 @media(max-width:650px){.years{scrollbar-width:none}.page>.linkbtn{white-space:normal}.portrait h2{max-width:76vw}#tools .pill button{padding-inline:6px}}
+
+.remember{display:flex;align-items:center;justify-content:center;gap:8px;font-size:14px;cursor:pointer;margin:16px 0}
+.remember input{accent-color:#345046;width:17px;height:17px;margin:0;cursor:pointer}
+.remember input:focus-visible{outline:2px solid #718a81!important;outline-offset:3px}
+#rememberInfo{font-size:13px;color:var(--stone);margin:-4px 6px 16px}
+#notice{position:fixed;top:82px;left:50%;transform:translateX(-50%);z-index:8;width:min(410px,90%);background:var(--white);box-shadow:var(--shade);padding:14px;border-radius:16px}
+header #branches{padding:4px;gap:2px}
+#branches button{transition:background .22s,color .22s}
+#branches button.selected{background:#324a40;color:#fffef9}
+@media(max-width:810px),(min-width:1051px) and (max-width:1260px){
+ #brand span,#search span,#search kbd{display:none}
+ header #brand,header #search{padding:0;width:42px}
+}
+@media(max-width:650px){
+ header{gap:4px}header .grow{display:none}
+ header #branches{margin:auto;padding:3px;min-width:0}
+ #branches button{font-size:clamp(11px,3.2vw,13px);padding:0 clamp(5px,1.9vw,11px)}
+ header #brand,header #search,header #lock{width:38px;flex-shrink:0}
+}
+@media(max-width:370px){header #brand{display:none}header #branches{margin-left:0}#branches button{font-size:11.5px}}
+#atlas.distant .pin:not(:last-child):not(:focus):not(:hover){font-size:0;padding:0;width:17px;height:20px;box-shadow:none;background:none;margin-top:8px}
+#atlas.distant .pin:not(:last-child):not(:focus):not(:hover):after{top:0;margin:0}
+#atlas.distant .pin:hover,#atlas.distant .pin:focus{z-index:2}
